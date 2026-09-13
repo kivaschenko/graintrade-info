@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Create Offer{% endblock %}
+{% block content %}
+<section class="card full">
+  <h1>Create new offer</h1>
+  <div id="create-status"></div>
+  <div class="grid">
+    <input id="title" placeholder="Title" />
+    <textarea id="description" placeholder="Description"></textarea>
+    <select id="offer_type"><option value="sell">Sell</option><option value="buy">Buy</option></select>
+    <input id="category" placeholder="Category" value="General" />
+    <input id="price" type="number" placeholder="Price" />
+    <input id="currency" value="UAH" />
+    <input id="amount" type="number" placeholder="Amount" />
+    <input id="measure" value="metric ton" />
+    <input id="terms_delivery" placeholder="Incoterm (DAP/EXW...)" />
+    <input id="country" value="Ukraine" />
+    <input id="region" placeholder="Region" />
+    <input id="latitude" placeholder="Latitude" />
+    <input id="longitude" placeholder="Longitude" />
+  </div>
+  <button class="btn" onclick="createOffer()">Create offer</button>
+</section>
+<script src="/static/offers.js"></script>
+{% endblock %}
