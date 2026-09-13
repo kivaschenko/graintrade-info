@@ -7,7 +7,6 @@ set -euo pipefail
 
 echo "Deploying Apache security enhancements for Graintrade on Fedora..."
 
-# Check if running as root
 if [[ $EUID -ne 0 ]]; then
     echo "ERROR: This script must be run as root (use sudo)."
     exit 1
