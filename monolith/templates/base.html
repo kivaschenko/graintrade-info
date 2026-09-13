@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}GrainTrade Monolith{% endblock %}</title>
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <header class="shell header">
+      <a class="logo" href="/">GrainTrade</a>
+      <nav>
+        <a href="/offers/new/">Add offer</a>
+        <a href="/offers/search/">Search offers</a>
+      </nav>
+    </header>
+    <main class="shell">{% block content %}{% endblock %}</main>
+  </body>
+</html>
