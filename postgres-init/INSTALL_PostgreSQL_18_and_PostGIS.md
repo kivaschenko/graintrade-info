@@ -332,7 +332,7 @@ CREATE DATABASE app_db OWNER app_user;
 
 ## 3. Create a server certificate
 
-Use a DNS name such as `db.example.com`. The hostname in the certificate must match the hostname used in your connection URL.
+Use a DNS name such as `db.graintrade.info`. The hostname in the certificate must match the hostname used in your connection URL.
 
 Create a private certificate authority:
 
@@ -357,7 +357,7 @@ sudo -u postgres openssl genrsa -out server.key 2048
 sudo -u postgres openssl req -new \
   -key server.key \
   -out server.csr \
-  -subj "/CN=db.example.com"
+  -subj "/CN=db.graintrade.info"
 ```
 
 Create a SAN configuration file:
@@ -367,7 +367,7 @@ sudo tee /var/lib/pgsql/18/ssl/server.ext > /dev/null <<'EOF'
 authorityKeyIdentifier=keyid,issuer
 basicConstraints=CA:FALSE
 keyUsage=digitalSignature,keyEncipherment
-subjectAltName=DNS:db.example.com
+subjectAltName=DNS:db.graintrade.info
 EOF
 ```
 
