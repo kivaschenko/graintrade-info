@@ -284,3 +284,251 @@ sudo -u postgres psql -d graindb -U grainuser -h localhost -f /tmp/init.sql
 * **System User (`grainuser`)**: This would be a user account created with `useradd` on Fedora. You **do not need this** to run your database script.
 
 If you still get an authentication error, double-check your `pg_hba.conf` file (usually in `/var/lib/pgsql/data/`) to ensure that `localhost` connections are allowed to use `md5` or `scram-sha-256` authentication [1.1.1, 1.2.3].
+
+---
+
+# Add certicate for ssl connection
+On Fedora 44 with PostgreSQL 18, use a PostgreSQL connection URL with `sslmode`. Fedora 44 provides PostgreSQL 18 in its default packages. <citation src="3"></citation>
+
+The recommended production format is:
+
+```text
+postgresql://DB_USER:DB_PASSWORD@db.example.com:5432/DB_NAME?sslmode=verify-full&sslrootcert=/path/to/root.crt
+```
+
+`verify-full` encrypts the connection, verifies the server certificate, and confirms that the hostname in the URL matches the certificate. <citation src="8"></citation>
+
+## 1. Install and initialize PostgreSQL
+
+On the Hetzner VPS:
+
+```bash
+sudo dnf install -y postgresql-server postgresql-contrib openssl
+sudo postgresql-setup --initdb
+sudo systemctl enable --now postgresql
+```
+
+Check the version:
+
+```bash
+psql --version
+```
+
+Fedora’s PostgreSQL setup requires initialization and then enabling and starting the service. <citation src="3"></citation>
+
+## 2. Create a database user and database
+
+```bash
+sudo -u postgres psql
+```
+
+Inside `psql`:
+
+```sql
+CREATE USER app_user WITH PASSWORD 'replace-with-a-long-random-password';
+CREATE DATABASE app_db OWNER app_user;
+\q
+```
+
+## 3. Create a server certificate
+
+Use a DNS name such as `db.example.com`. The hostname in the certificate must match the hostname used in your connection URL.
+
+Create a private certificate authority:
+
+```bash
+sudo mkdir -p /var/lib/pgsql/18/ssl
+sudo chown postgres:postgres /var/lib/pgsql/18/ssl
+cd /var/lib/pgsql/18/ssl
+
+sudo -u postgres openssl genrsa -out rootCA.key 4096
+sudo -u postgres openssl req -x509 -new -nodes \
+  -key rootCA.key \
+  -sha256 -days 3650 \
+  -out rootCA.crt \
+  -subj "/CN=PostgreSQL Root CA"
+```
+
+Create a server key and certificate request:
+
+```bash
+sudo -u postgres openssl genrsa -out server.key 2048
+
+sudo -u postgres openssl req -new \
+  -key server.key \
+  -out server.csr \
+  -subj "/CN=db.example.com"
+```
+
+Create a SAN configuration file:
+
+```bash
+sudo tee /var/lib/pgsql/18/ssl/server.ext > /dev/null <<'EOF'
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+subjectAltName=DNS:db.example.com
+EOF
+```
+
+Sign the server certificate:
+
+```bash
+sudo -u postgres openssl x509 -req \
+  -in server.csr \
+  -CA rootCA.crt \
+  -CAkey rootCA.key \
+  -CAcreateserial \
+  -out server.crt \
+  -days 825 \
+  -sha256 \
+  -extfile server.ext
+```
+
+Set permissions:
+
+```bash
+sudo chown -R postgres:postgres /var/lib/pgsql/18/ssl
+sudo chmod 600 /var/lib/pgsql/18/ssl/server.key
+sudo chmod 644 /var/lib/pgsql/18/ssl/server.crt
+sudo chmod 644 /var/lib/pgsql/18/ssl/rootCA.crt
+```
+
+Keep `rootCA.key` private. Copy only `rootCA.crt` to the client machine.
+
+## 4. Enable SSL in PostgreSQL
+
+Find the active configuration files:
+
+```bash
+sudo -u postgres psql -tAc "SHOW config_file;"
+sudo -u postgres psql -tAc "SHOW hba_file;"
+```
+
+On Fedora, they are commonly under:
+
+```text
+/var/lib/pgsql/18/data/
+```
+
+Edit `postgresql.conf`:
+
+```bash
+sudo nano /var/lib/pgsql/18/data/postgresql.conf
+```
+
+Set:
+
+```conf
+listen_addresses = '*'
+
+ssl = on
+ssl_cert_file = '/var/lib/pgsql/18/ssl/server.crt'
+ssl_key_file = '/var/lib/pgsql/18/ssl/server.key'
+ssl_min_protocol_version = 'TLSv1.2'
+```
+
+Edit `pg_hba.conf`:
+
+```bash
+sudo nano /var/lib/pgsql/18/data/pg_hba.conf
+```
+
+Add a rule allowing only your application server or client IP:
+
+```conf
+hostssl    app_db    app_user    YOUR_CLIENT_IP/32    scram-sha-256
+```
+
+For example:
+
+```conf
+hostssl    app_db    app_user    203.0.113.25/32    scram-sha-256
+```
+
+`hostssl` requires SSL/TLS for that connection rule. Do not use `0.0.0.0/0` unless you deliberately want to allow every IPv4 address.
+
+Restart PostgreSQL:
+
+```bash
+sudo systemctl restart postgresql
+```
+
+Check it:
+
+```bash
+sudo systemctl status postgresql
+```
+
+## 5. Open the Hetzner and Fedora firewalls
+
+On the VPS:
+
+```bash
+sudo firewall-cmd --permanent --add-service=ssh
+sudo firewall-cmd --permanent \
+  --add-rich-rule='rule family="ipv4" source address="YOUR_CLIENT_IP/32" port port="5432" protocol="tcp" accept'
+sudo firewall-cmd --reload
+```
+
+Also add a Hetzner Cloud Firewall rule for TCP port `5432` restricted to the same client IP. Do not open PostgreSQL to all sources.
+
+## 6. Copy the CA certificate to the client
+
+From your local computer:
+
+```bash
+scp root@YOUR_SERVER_IP:/var/lib/pgsql/18/ssl/rootCA.crt .
+```
+
+If direct root access is disabled, copy it first to a readable temporary location:
+
+```bash
+sudo cp /var/lib/pgsql/18/ssl/rootCA.crt /tmp/rootCA.crt
+sudo chmod 644 /tmp/rootCA.crt
+```
+
+Then:
+
+```bash
+scp youruser@YOUR_SERVER_IP:/tmp/rootCA.crt .
+```
+
+Install the PostgreSQL client on Fedora:
+
+```bash
+sudo dnf install -y postgresql
+```
+
+Test the connection:
+
+```bash
+psql "postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=verify-full&sslrootcert=/absolute/path/rootCA.crt"
+```
+
+The hostname `db.example.com` must resolve to the VPS and must match the certificate’s SAN.
+
+## Connection URL options
+
+For testing encryption only:
+
+```text
+postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=require
+```
+
+For production certificate and hostname verification:
+
+```text
+postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=verify-full&sslrootcert=/absolute/path/rootCA.crt
+```
+
+`require` encrypts traffic but does not protect against connecting to an impersonating server. `verify-full` is the preferred mode when you control the CA certificate and DNS name. <citation src="8"></citation>
+
+Verify that the session uses SSL:
+
+```bash
+psql "postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=verify-full&sslrootcert=/absolute/path/rootCA.crt" \
+  -c "\conninfo"
+```
+
+You should see output indicating that the connection uses SSL/TLS.
