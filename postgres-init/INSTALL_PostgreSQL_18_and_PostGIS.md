@@ -284,3 +284,361 @@ sudo -u postgres psql -d graindb -U grainuser -h localhost -f /tmp/init.sql
 * **System User (`grainuser`)**: This would be a user account created with `useradd` on Fedora. You **do not need this** to run your database script.
 
 If you still get an authentication error, double-check your `pg_hba.conf` file (usually in `/var/lib/pgsql/data/`) to ensure that `localhost` connections are allowed to use `md5` or `scram-sha-256` authentication [1.1.1, 1.2.3].
+
+---
+
+# Add certicate for ssl connection
+On Fedora 44 with PostgreSQL 18, use a PostgreSQL connection URL with `sslmode`. Fedora 44 provides PostgreSQL 18 in its default packages. <citation src="3"></citation>
+
+The recommended production format is:
+
+```text
+postgresql://DB_USER:DB_PASSWORD@db.example.com:5432/DB_NAME?sslmode=verify-full&sslrootcert=/path/to/root.crt
+```
+
+`verify-full` encrypts the connection, verifies the server certificate, and confirms that the hostname in the URL matches the certificate. <citation src="8"></citation>
+
+## 1. Install and initialize PostgreSQL
+
+On the Hetzner VPS:
+
+```bash
+sudo dnf install -y postgresql-server postgresql-contrib openssl
+sudo postgresql-setup --initdb
+sudo systemctl enable --now postgresql
+```
+
+Check the version:
+
+```bash
+psql --version
+```
+
+Fedora’s PostgreSQL setup requires initialization and then enabling and starting the service. <citation src="3"></citation>
+
+## 2. Create a database user and database
+
+```bash
+sudo -u postgres psql
+```
+
+Inside `psql`:
+
+```sql
+CREATE USER app_user WITH PASSWORD 'replace-with-a-long-random-password';
+CREATE DATABASE app_db OWNER app_user;
+\q
+```
+
+## 3. Create a server certificate
+
+Use a DNS name such as `db.graintrade.info`. The hostname in the certificate must match the hostname used in your connection URL.
+
+Create a private certificate authority:
+
+```bash
+sudo mkdir -p /var/lib/pgsql/18/ssl
+sudo chown postgres:postgres /var/lib/pgsql/18/ssl
+cd /var/lib/pgsql/18/ssl
+
+sudo -u postgres openssl genrsa -out rootCA.key 4096
+sudo -u postgres openssl req -x509 -new -nodes \
+  -key rootCA.key \
+  -sha256 -days 3650 \
+  -out rootCA.crt \
+  -subj "/CN=PostgreSQL Root CA"
+```
+
+Create a server key and certificate request:
+
+```bash
+sudo -u postgres openssl genrsa -out server.key 2048
+
+sudo -u postgres openssl req -new \
+  -key server.key \
+  -out server.csr \
+  -subj "/CN=db.graintrade.info"
+```
+
+Create a SAN configuration file:
+
+```bash
+sudo tee /var/lib/pgsql/18/ssl/server.ext > /dev/null <<'EOF'
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+subjectAltName=DNS:db.graintrade.info
+EOF
+```
+
+Sign the server certificate:
+
+```bash
+sudo -u postgres openssl x509 -req \
+  -in server.csr \
+  -CA rootCA.crt \
+  -CAkey rootCA.key \
+  -CAcreateserial \
+  -out server.crt \
+  -days 825 \
+  -sha256 \
+  -extfile server.ext
+```
+
+Set permissions:
+
+```bash
+sudo chown -R postgres:postgres /var/lib/pgsql/18/ssl
+sudo chmod 600 /var/lib/pgsql/18/ssl/server.key
+sudo chmod 644 /var/lib/pgsql/18/ssl/server.crt
+sudo chmod 644 /var/lib/pgsql/18/ssl/rootCA.crt
+```
+
+Keep `rootCA.key` private. Copy only `rootCA.crt` to the client machine.
+
+## 4. Enable SSL in PostgreSQL
+
+Find the active configuration files:
+
+```bash
+sudo -u postgres psql -tAc "SHOW config_file;"
+sudo -u postgres psql -tAc "SHOW hba_file;"
+```
+
+On Fedora, they are commonly under:
+
+```text
+/var/lib/pgsql/18/data/
+```
+
+Edit `postgresql.conf`:
+
+```bash
+sudo nano /var/lib/pgsql/18/data/postgresql.conf
+```
+
+Set:
+
+```conf
+listen_addresses = '*'
+
+ssl = on
+ssl_cert_file = '/var/lib/pgsql/18/ssl/server.crt'
+ssl_key_file = '/var/lib/pgsql/18/ssl/server.key'
+ssl_min_protocol_version = 'TLSv1.2'
+```
+
+Edit `pg_hba.conf`:
+
+```bash
+sudo nano /var/lib/pgsql/18/data/pg_hba.conf
+```
+
+Add a rule allowing only your application server or client IP:
+
+```conf
+hostssl    app_db    app_user    YOUR_CLIENT_IP/32    scram-sha-256
+```
+
+For example:
+
+```conf
+hostssl    app_db    app_user    203.0.113.25/32    scram-sha-256
+```
+
+`hostssl` requires SSL/TLS for that connection rule. Do not use `0.0.0.0/0` unless you deliberately want to allow every IPv4 address.
+
+Restart PostgreSQL:
+
+```bash
+sudo systemctl restart postgresql
+```
+
+Check it:
+
+```bash
+sudo systemctl status postgresql
+```
+
+## 5. Open the Hetzner and Fedora firewalls
+
+On the VPS:
+
+```bash
+sudo firewall-cmd --permanent --add-service=ssh
+sudo firewall-cmd --permanent \
+  --add-rich-rule='rule family="ipv4" source address="YOUR_CLIENT_IP/32" port port="5432" protocol="tcp" accept'
+sudo firewall-cmd --reload
+```
+
+Also add a Hetzner Cloud Firewall rule for TCP port `5432` restricted to the same client IP. Do not open PostgreSQL to all sources.
+
+## 6. Copy the CA certificate to the client
+
+From your local computer:
+
+```bash
+scp root@YOUR_SERVER_IP:/var/lib/pgsql/18/ssl/rootCA.crt .
+```
+
+If direct root access is disabled, copy it first to a readable temporary location:
+
+```bash
+sudo cp /var/lib/pgsql/18/ssl/rootCA.crt /tmp/rootCA.crt
+sudo chmod 644 /tmp/rootCA.crt
+```
+
+Then:
+
+```bash
+scp youruser@YOUR_SERVER_IP:/tmp/rootCA.crt .
+```
+
+Install the PostgreSQL client on Fedora:
+
+```bash
+sudo dnf install -y postgresql
+```
+
+Test the connection:
+
+```bash
+psql "postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=verify-full&sslrootcert=/absolute/path/rootCA.crt"
+```
+
+The hostname `db.example.com` must resolve to the VPS and must match the certificate’s SAN.
+
+## Connection URL options
+
+For testing encryption only:
+
+```text
+postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=require
+```
+
+For production certificate and hostname verification:
+
+```text
+postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=verify-full&sslrootcert=/absolute/path/rootCA.crt
+```
+
+`require` encrypts traffic but does not protect against connecting to an impersonating server. `verify-full` is the preferred mode when you control the CA certificate and DNS name. <citation src="8"></citation>
+
+Verify that the session uses SSL:
+
+```bash
+psql "postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=verify-full&sslrootcert=/absolute/path/rootCA.crt" \
+  -c "\conninfo"
+```
+
+You should see output indicating that the connection uses SSL/TLS.
+
+---
+
+# Roadmap: Connect FastAPI + microservices (Docker/Podman Compose, separate VPS) to this PostgreSQL server
+
+Target topology: PostgreSQL 18 + PostGIS runs alone on **VPS A** (this guide). FastAPI backend, `chat-room`, `data-pipeline`, `cron_services`, etc. run as containers via `docker compose` / `podman-compose` on **VPS B**. All traffic between them crosses the public internet (or a private network, if Hetzner vSwitch/Cloud Network is used), so it must be encrypted and locked down by IP.
+
+```mermaid
+flowchart LR
+    subgraph VPS_B["VPS B — app containers"]
+        api[FastAPI backend]
+        chat[chat-room]
+        pipe[data-pipeline]
+        cron[cron_services]
+    end
+    subgraph VPS_A["VPS A — PostgreSQL 18 + PostGIS"]
+        pg[(db.graintrade.info :5432)]
+    end
+    api -- "sslmode=verify-full" --> pg
+    chat -- "sslmode=verify-full" --> pg
+    pipe -- "sslmode=verify-full" --> pg
+    cron -- "sslmode=verify-full" --> pg
+```
+
+## Roadmap checklist
+
+1. **Network path between VPS A and VPS B**
+   - Cheapest/simplest: connect over each VPS's public IP, protected by TLS + firewall allow-listing (steps below).
+   - More private option: put both VPS in a [Hetzner Cloud Network](https://docs.hetzner.com/cloud/networks/) (a private vSwitch). Then Postgres never needs to listen on a public interface for app traffic — use the private IP in `DATABASE_URL` and in `pg_hba.conf`, and only keep SSH exposed publicly. Recommended if both VPS are in the same Hetzner project/location.
+
+2. **DNS**
+   - Keep `db.graintrade.info` (or an internal name) pointing at VPS A's IP (public or private, depending on option above). The certificate SAN from Step 3 must match whichever hostname you put in `DATABASE_URL`.
+
+3. **TLS on the server (already covered above)**
+   - Reuse the Let's Encrypt certificate from Step 3/4. Because it's publicly trusted, VPS B's containers can connect with `sslmode=verify-full` without shipping any extra CA file into images or volumes.
+   - If you use the private Hetzner Network option and can't run the HTTP-01/DNS-01 challenge from VPS A's private IP, certbot still works over the public IP for issuance — the cert is valid regardless of which IP/interface Postgres listens on.
+
+4. **Firewall: allow only VPS B's IP to reach port 5432**
+   - Reuse Step 5, but scope both the Hetzner Cloud Firewall rule and the `firewall-cmd` rich rule to VPS B's specific IP (public or private):
+     ```bash
+     sudo firewall-cmd --permanent \
+       --add-rich-rule='rule family="ipv4" source address="VPS_B_IP/32" port port="5432" protocol="tcp" accept'
+     sudo firewall-cmd --reload
+     ```
+   - Add the matching `hostssl` line in `pg_hba.conf` (Step 4) for each application database user, scoped to VPS B's IP — never `0.0.0.0/0`.
+
+5. **Least-privilege database users per microservice**
+   - Don't reuse one superuser everywhere. Create one role per microservice (e.g. `backend_user`, `chatroom_user`, `pipeline_user`) and grant only what that service needs (see the `GRANT`/`ALTER DEFAULT PRIVILEGES` section above). This limits blast radius if one container/service is compromised.
+
+6. **Secrets management on VPS B**
+   - Do not hardcode `DATABASE_URL` in `docker-compose.yaml`/`docker-compose.prod.yaml`. Use an `.env` file excluded from git (see `backend/.env.prod.example`, `backend/sample_env`) or, better, Docker/Podman secrets:
+     ```bash
+     # podman secrets example
+     printf '%s' "postgresql+asyncpg://backend_user:PASSWORD@db.graintrade.info:5432/graintrade_db?ssl=require" \
+       | podman secret create database_url -
+     ```
+     ```yaml
+     services:
+       backend:
+         secrets:
+           - database_url
+     secrets:
+       database_url:
+         external: true
+     ```
+
+7. **Set the connection string per service**
+   - `backend/app/database.py` reads `DATABASE_URL` and passes it to `asyncpg.create_pool`. asyncpg accepts SSL via the `ssl=` query param or a driver-level `ssl` argument, not libpq's `sslmode`. Practical options:
+     - Simplest (encrypt + trust the public CA bundle bundled in the container's base image, e.g. `python:3.x-slim` includes `ca-certificates`):
+       ```text
+       DATABASE_URL=postgresql://backend_user:PASSWORD@db.graintrade.info:5432/graintrade_db?ssl=require
+       ```
+     - Full hostname+chain verification (recommended), passing an `ssl.SSLContext` explicitly in code instead of via the URL, since asyncpg's URL parser has limited `sslmode`-style options:
+       ```python
+       import ssl
+       ssl_ctx = ssl.create_default_context()  # uses system CA bundle, verifies hostname + chain
+       self.pool = await asyncpg.create_pool(dsn=self.database_url, ssl=ssl_ctx, min_size=10, max_size=10)
+       ```
+     - For SQLAlchemy-based services (`data-pipeline`, `chat-room` via alembic), the `postgresql+asyncpg://` URL supports `?ssl=true` the same way; verification defaults to the system trust store, which already contains Let's Encrypt's root.
+   - Ensure the container's base image has an up-to-date CA bundle (`apt-get install -y ca-certificates` / already present in most `python:*-slim` images) so verification succeeds.
+
+8. **Connection pooling under multiple services**
+   - Each microservice keeps its own asyncpg pool (e.g. `min_size=10, max_size=10` in `database.py`). With several services connecting independently, total connections add up quickly against Postgres's `max_connections`. Consider running **PgBouncer** on VPS A (in front of Postgres, still behind the same firewall/TLS rules) once you have more than 2-3 services, and point `DATABASE_URL` at PgBouncer's port instead of Postgres directly.
+
+9. **Verify connectivity from VPS B before deploying containers**
+   ```bash
+   # from VPS B host, or from inside a one-off container
+   psql "postgresql://backend_user:PASSWORD@db.graintrade.info:5432/graintrade_db?sslmode=verify-full" -c "\conninfo"
+   ```
+
+10. **Docker vs Podman Compose**
+    - `podman-compose` / Podman's native `podman compose` reads the same `docker-compose.yaml` syntax used in this repo, so no changes are needed to the compose files themselves — only to how secrets/env files are supplied (`podman secret`, `--env-file`).
+    - Rootless Podman containers get their own network namespace like Docker; outbound connections to VPS A's port 5432 work the same way, no extra host firewall rules needed on VPS B beyond normal egress (which is open by default).
+
+11. **Backups and monitoring**
+    - Confirm `pg_dump`/WAL-based backups on VPS A run independently of VPS B's availability.
+    - Add a Postgres exporter or the existing `monitoring/` stack to alert if VPS B loses connectivity to VPS A (e.g. firewall misconfiguration, certbot renewal failure causing TLS errors).
+
+12. **Where to put RabbitMQ, and how much VPS B needs**
+    - Put RabbitMQ **on VPS B, next to the microservices — not on VPS A with Postgres**. Message-queue traffic (backend/chat-room/notifications/data-pipeline publishing and consuming) is far chattier per-request than DB traffic, so keeping broker + producers/consumers on the same host/network avoids adding a second cross-VPS TLS hop to every message. VPS A stays minimal: just Postgres, PostGIS, and certbot.
+    - Reuse `rabbitmq-init/rabbitmq-compose.yaml` as a service block inside VPS B's `docker-compose.prod.yaml` (same `grain-network`) rather than standing it up separately — connect over the internal compose network (e.g. `amqp://rabbitmq:5672`) and drop the public `5672`/`15672` port mappings, or bind them to `127.0.0.1` and reach the management UI over an SSH tunnel.
+    - Sizing VPS B (app tier only, now that Postgres is on VPS A): summing the existing `docker-compose.prod.yaml` resource limits (backend 4G, chat-room 3G, notifications 2G, data-pipeline 3.5G, landing-service 2G, frontend 1G) plus Redis (~4G if kept here), RabbitMQ (~1-2G is realistic for moderate throughput — the 4G figure in `docs/SUMMARY.md` assumed RabbitMQ shared a single 64GB box and was generous), and Docker/OS overhead (~3-4G), a comfortable total is **~24-28 GB RAM / 6-7 vCPU**. A Hetzner CPX41 (8 vCPU/16GB) is a tight minimum; CPX51 (16 vCPU/32GB) leaves real headroom for traffic spikes and future services.
+    - Set an explicit memory limit on the RabbitMQ container/compose service rather than relying solely on its default 40%-of-host memory high-watermark, so one noisy queue can't starve the other app containers.
+
+13. **Cost-conscious staging for an early-stage startup**
+    - Don't pre-split into 2+ servers on day one. Start with **one VPS** (shared-vCPU line, e.g. Hetzner CPX31/CPX41, not the dedicated AX line) running Postgres, Redis, RabbitMQ, and all microservices together. The DB/app split in this roadmap is a *scaling* step — apply it once you actually see resource contention, or once you need the DB isolated for backup/security reasons, not before.
+    - When you do split, go to exactly **2 servers (DB vs. everything else)** — that already captures most of the benefit (blast-radius isolation, independent backups). Don't add a third server for RabbitMQ alone; see point 12 above.
+    - Scale vertically (resize the VPS) before scaling horizontally (adding servers) — Hetzner resizes take minutes and cost nothing extra until you commit to the bigger plan.
+    - Keep everything self-hosted in containers (current setup) instead of managed Postgres/RabbitMQ/Redis add-ons — self-hosting is significantly cheaper while traffic/ops complexity is still low.
+    - Leave optional stacks (Prometheus/Grafana/exporters in `docker-compose.prod.yaml`) commented out until there's real production traffic worth monitoring.
