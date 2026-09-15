@@ -532,3 +532,113 @@ psql "postgresql://app_user:YOUR_PASSWORD@db.example.com:5432/app_db?sslmode=ver
 ```
 
 You should see output indicating that the connection uses SSL/TLS.
+
+---
+
+# Roadmap: Connect FastAPI + microservices (Docker/Podman Compose, separate VPS) to this PostgreSQL server
+
+Target topology: PostgreSQL 18 + PostGIS runs alone on **VPS A** (this guide). FastAPI backend, `chat-room`, `data-pipeline`, `cron_services`, etc. run as containers via `docker compose` / `podman-compose` on **VPS B**. All traffic between them crosses the public internet (or a private network, if Hetzner vSwitch/Cloud Network is used), so it must be encrypted and locked down by IP.
+
+```mermaid
+flowchart LR
+    subgraph VPS_B["VPS B — app containers"]
+        api[FastAPI backend]
+        chat[chat-room]
+        pipe[data-pipeline]
+        cron[cron_services]
+    end
+    subgraph VPS_A["VPS A — PostgreSQL 18 + PostGIS"]
+        pg[(db.graintrade.info :5432)]
+    end
+    api -- "sslmode=verify-full" --> pg
+    chat -- "sslmode=verify-full" --> pg
+    pipe -- "sslmode=verify-full" --> pg
+    cron -- "sslmode=verify-full" --> pg
+```
+
+## Roadmap checklist
+
+1. **Network path between VPS A and VPS B**
+   - Cheapest/simplest: connect over each VPS's public IP, protected by TLS + firewall allow-listing (steps below).
+   - More private option: put both VPS in a [Hetzner Cloud Network](https://docs.hetzner.com/cloud/networks/) (a private vSwitch). Then Postgres never needs to listen on a public interface for app traffic — use the private IP in `DATABASE_URL` and in `pg_hba.conf`, and only keep SSH exposed publicly. Recommended if both VPS are in the same Hetzner project/location.
+
+2. **DNS**
+   - Keep `db.graintrade.info` (or an internal name) pointing at VPS A's IP (public or private, depending on option above). The certificate SAN from Step 3 must match whichever hostname you put in `DATABASE_URL`.
+
+3. **TLS on the server (already covered above)**
+   - Reuse the Let's Encrypt certificate from Step 3/4. Because it's publicly trusted, VPS B's containers can connect with `sslmode=verify-full` without shipping any extra CA file into images or volumes.
+   - If you use the private Hetzner Network option and can't run the HTTP-01/DNS-01 challenge from VPS A's private IP, certbot still works over the public IP for issuance — the cert is valid regardless of which IP/interface Postgres listens on.
+
+4. **Firewall: allow only VPS B's IP to reach port 5432**
+   - Reuse Step 5, but scope both the Hetzner Cloud Firewall rule and the `firewall-cmd` rich rule to VPS B's specific IP (public or private):
+     ```bash
+     sudo firewall-cmd --permanent \
+       --add-rich-rule='rule family="ipv4" source address="VPS_B_IP/32" port port="5432" protocol="tcp" accept'
+     sudo firewall-cmd --reload
+     ```
+   - Add the matching `hostssl` line in `pg_hba.conf` (Step 4) for each application database user, scoped to VPS B's IP — never `0.0.0.0/0`.
+
+5. **Least-privilege database users per microservice**
+   - Don't reuse one superuser everywhere. Create one role per microservice (e.g. `backend_user`, `chatroom_user`, `pipeline_user`) and grant only what that service needs (see the `GRANT`/`ALTER DEFAULT PRIVILEGES` section above). This limits blast radius if one container/service is compromised.
+
+6. **Secrets management on VPS B**
+   - Do not hardcode `DATABASE_URL` in `docker-compose.yaml`/`docker-compose.prod.yaml`. Use an `.env` file excluded from git (see `backend/.env.prod.example`, `backend/sample_env`) or, better, Docker/Podman secrets:
+     ```bash
+     # podman secrets example
+     printf '%s' "postgresql+asyncpg://backend_user:PASSWORD@db.graintrade.info:5432/graintrade_db?ssl=require" \
+       | podman secret create database_url -
+     ```
+     ```yaml
+     services:
+       backend:
+         secrets:
+           - database_url
+     secrets:
+       database_url:
+         external: true
+     ```
+
+7. **Set the connection string per service**
+   - `backend/app/database.py` reads `DATABASE_URL` and passes it to `asyncpg.create_pool`. asyncpg accepts SSL via the `ssl=` query param or a driver-level `ssl` argument, not libpq's `sslmode`. Practical options:
+     - Simplest (encrypt + trust the public CA bundle bundled in the container's base image, e.g. `python:3.x-slim` includes `ca-certificates`):
+       ```text
+       DATABASE_URL=postgresql://backend_user:PASSWORD@db.graintrade.info:5432/graintrade_db?ssl=require
+       ```
+     - Full hostname+chain verification (recommended), passing an `ssl.SSLContext` explicitly in code instead of via the URL, since asyncpg's URL parser has limited `sslmode`-style options:
+       ```python
+       import ssl
+       ssl_ctx = ssl.create_default_context()  # uses system CA bundle, verifies hostname + chain
+       self.pool = await asyncpg.create_pool(dsn=self.database_url, ssl=ssl_ctx, min_size=10, max_size=10)
+       ```
+     - For SQLAlchemy-based services (`data-pipeline`, `chat-room` via alembic), the `postgresql+asyncpg://` URL supports `?ssl=true` the same way; verification defaults to the system trust store, which already contains Let's Encrypt's root.
+   - Ensure the container's base image has an up-to-date CA bundle (`apt-get install -y ca-certificates` / already present in most `python:*-slim` images) so verification succeeds.
+
+8. **Connection pooling under multiple services**
+   - Each microservice keeps its own asyncpg pool (e.g. `min_size=10, max_size=10` in `database.py`). With several services connecting independently, total connections add up quickly against Postgres's `max_connections`. Consider running **PgBouncer** on VPS A (in front of Postgres, still behind the same firewall/TLS rules) once you have more than 2-3 services, and point `DATABASE_URL` at PgBouncer's port instead of Postgres directly.
+
+9. **Verify connectivity from VPS B before deploying containers**
+   ```bash
+   # from VPS B host, or from inside a one-off container
+   psql "postgresql://backend_user:PASSWORD@db.graintrade.info:5432/graintrade_db?sslmode=verify-full" -c "\conninfo"
+   ```
+
+10. **Docker vs Podman Compose**
+    - `podman-compose` / Podman's native `podman compose` reads the same `docker-compose.yaml` syntax used in this repo, so no changes are needed to the compose files themselves — only to how secrets/env files are supplied (`podman secret`, `--env-file`).
+    - Rootless Podman containers get their own network namespace like Docker; outbound connections to VPS A's port 5432 work the same way, no extra host firewall rules needed on VPS B beyond normal egress (which is open by default).
+
+11. **Backups and monitoring**
+    - Confirm `pg_dump`/WAL-based backups on VPS A run independently of VPS B's availability.
+    - Add a Postgres exporter or the existing `monitoring/` stack to alert if VPS B loses connectivity to VPS A (e.g. firewall misconfiguration, certbot renewal failure causing TLS errors).
+
+12. **Where to put RabbitMQ, and how much VPS B needs**
+    - Put RabbitMQ **on VPS B, next to the microservices — not on VPS A with Postgres**. Message-queue traffic (backend/chat-room/notifications/data-pipeline publishing and consuming) is far chattier per-request than DB traffic, so keeping broker + producers/consumers on the same host/network avoids adding a second cross-VPS TLS hop to every message. VPS A stays minimal: just Postgres, PostGIS, and certbot.
+    - Reuse `rabbitmq-init/rabbitmq-compose.yaml` as a service block inside VPS B's `docker-compose.prod.yaml` (same `grain-network`) rather than standing it up separately — connect over the internal compose network (e.g. `amqp://rabbitmq:5672`) and drop the public `5672`/`15672` port mappings, or bind them to `127.0.0.1` and reach the management UI over an SSH tunnel.
+    - Sizing VPS B (app tier only, now that Postgres is on VPS A): summing the existing `docker-compose.prod.yaml` resource limits (backend 4G, chat-room 3G, notifications 2G, data-pipeline 3.5G, landing-service 2G, frontend 1G) plus Redis (~4G if kept here), RabbitMQ (~1-2G is realistic for moderate throughput — the 4G figure in `docs/SUMMARY.md` assumed RabbitMQ shared a single 64GB box and was generous), and Docker/OS overhead (~3-4G), a comfortable total is **~24-28 GB RAM / 6-7 vCPU**. A Hetzner CPX41 (8 vCPU/16GB) is a tight minimum; CPX51 (16 vCPU/32GB) leaves real headroom for traffic spikes and future services.
+    - Set an explicit memory limit on the RabbitMQ container/compose service rather than relying solely on its default 40%-of-host memory high-watermark, so one noisy queue can't starve the other app containers.
+
+13. **Cost-conscious staging for an early-stage startup**
+    - Don't pre-split into 2+ servers on day one. Start with **one VPS** (shared-vCPU line, e.g. Hetzner CPX31/CPX41, not the dedicated AX line) running Postgres, Redis, RabbitMQ, and all microservices together. The DB/app split in this roadmap is a *scaling* step — apply it once you actually see resource contention, or once you need the DB isolated for backup/security reasons, not before.
+    - When you do split, go to exactly **2 servers (DB vs. everything else)** — that already captures most of the benefit (blast-radius isolation, independent backups). Don't add a third server for RabbitMQ alone; see point 12 above.
+    - Scale vertically (resize the VPS) before scaling horizontally (adding servers) — Hetzner resizes take minutes and cost nothing extra until you commit to the bigger plan.
+    - Keep everything self-hosted in containers (current setup) instead of managed Postgres/RabbitMQ/Redis add-ons — self-hosting is significantly cheaper while traffic/ops complexity is still low.
+    - Leave optional stacks (Prometheus/Grafana/exporters in `docker-compose.prod.yaml`) commented out until there's real production traffic worth monitoring.
