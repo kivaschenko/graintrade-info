@@ -83,7 +83,7 @@ export default {
           print: "Print",
           download: "Download",
           privacy_title: "Privacy Policy",
-          privacy_intro: "We respect your privacy, keep your data safe, and explain clearly how cookies and analytics work on Graintrade.info.",
+          privacy_intro: "We respect your privacy, keep your data safe, and explain clearly how cookies work on Graintrade.info.",
           privacy_what_title: "1. Data we collect",
           privacy_what_list: [
             "Email, full name, and phone number during registration and payment.",
@@ -91,29 +91,29 @@ export default {
             "We use official payment gateways such as LiqPay for card payments and crypto providers for cryptocurrency payments.",
             "Additional minimal info required for payment processing (such as payment method, status, and confirmation).",
             "IP address (server logs).",
-            "Usage data (page views, interaction events, browser/device information) collected only if you accept analytics cookies."
+            "Usage data (page views, interaction events, browser/device information) collected only when you choose to consent to optional usage analytics."
           ],
           privacy_why_title: "2. Why we collect it",
           privacy_why_list: [
             "To process subscriptions and payments.",
             "To provide support.",
             "To keep the service secure and prevent fraud.",
-            "To understand product performance and improve features when you allow analytics."
+            "To understand product performance and improve features when you consent to usage analytics."
           ],
           privacy_store_title: "3. Storage & protection",
           privacy_store_list: [
             "The data is stored on secure servers located in European Union countries (currently in Finland).",
             "We do not sell or share personal data.",
             "Payments are processed via official gateways (LiqPay, crypto providers); we do not store private keys or card data.",
-            "Analytics data is aggregated and retained according to Google Analytics 4 and Microsoft Clarity policies; you can withdraw consent at any time."
+            "Optional usage analytics, if enabled, are retained according to the provider policy and can be withdrawn at any time."
           ],
           privacy_cookies_title: "4. Cookies",
-          privacy_cookies_text: "We use essential cookies to make the site work and, with your consent, analytics cookies from Google Analytics 4 and Microsoft Clarity. You can change or withdraw consent at any time via the cookie banner or the footer link.",
+          privacy_cookies_text: "We use essential cookies to make the site work and may also use optional usage analytics if you consent. You can change or withdraw consent at any time via the cookie banner or the footer link.",
           privacy_rights_title: "5. Your rights (GDPR)",
           privacy_rights_list: [
             "Access, correction, deletion of your personal data.",
             "Objection to processing (unsubscribe).",
-            "Withdraw consent for analytics cookies at any time through the cookie settings link in the footer.",
+            "Withdraw consent for optional usage analytics at any time through the cookie settings link in the footer.",
             "Contact us: "
           ],
           crypto_title: "Crypto Payments Disclaimer",
