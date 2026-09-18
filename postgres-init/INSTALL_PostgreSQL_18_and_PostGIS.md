@@ -642,3 +642,333 @@ flowchart LR
     - Scale vertically (resize the VPS) before scaling horizontally (adding servers) — Hetzner resizes take minutes and cost nothing extra until you commit to the bigger plan.
     - Keep everything self-hosted in containers (current setup) instead of managed Postgres/RabbitMQ/Redis add-ons — self-hosting is significantly cheaper while traffic/ops complexity is still low.
     - Leave optional stacks (Prometheus/Grafana/exporters in `docker-compose.prod.yaml`) commented out until there's real production traffic worth monitoring.
+
+ssh-codespace
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMOrrPMRSFowN5vThS7Qu4b+y8xLv2haIgOvJubML4cS codespace@codespaces-36e275
+
+On the Fedora server, run as `root` or with `sudo`:
+
+```bash
+sudo chown -R kivaschenko:kivaschenko /home/kivaschenko/.ssh
+sudo chmod 700 /home/kivaschenko/.ssh
+sudo chmod 600 /home/kivaschenko/.ssh/authorized_keys
+sudo restorecon -RFv /home/kivaschenko/.ssh
+```
+
+Also ensure the home directory is accessible:
+
+```bash
+sudo chmod 755 /home/kivaschenko
+```
+
+Then connect:
+
+```bash
+ssh kivaschenko@157.180.41.84
+```
+
+If `authorized_keys` does not exist, copy your public key:
+
+```bash
+ssh-copy-id kivaschenko@157.180.41.84
+```
+
+The required permissions are `.ssh = 700` and `authorized_keys = 600`.
+
+Your key permissions are correct. The issue is that SSH does not automatically use the nonstandard key name `id_ed25519_github`.
+
+Run as `kivaschenko`:
+
+```bash
+chmod 700 ~/.ssh
+chmod 600 ~/.ssh/id_ed25519_github
+chmod 644 ~/.ssh/id_ed25519_github.pub
+ssh-keygen -y -f ~/.ssh/id_ed25519_github >/dev/null
+```
+
+Add the public key to your GitHub account at **Settings → SSH and GPG keys**:
+
+```bash
+cat ~/.ssh/id_ed25519_github.pub
+```
+
+Then create an SSH config:
+
+```bash
+cat > ~/.ssh/config <<'EOF'
+Host github.com
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_ed25519_github
+    IdentitiesOnly yes
+EOF
+
+chmod 600 ~/.ssh/config
+```
+
+Test authentication:
+
+```bash
+ssh -T git@github.com
+```
+
+Expected result:
+
+```text
+Hi kivaschenko! You've successfully authenticated, but GitHub does not provide shell access.
+```
+
+Then retry:
+
+```bash
+git clone git@github.com:kivaschenko/graintrade-info.git
+```
+
+If authentication succeeds but cloning still fails, verify that the repository exists under `kivaschenko` and that this GitHub account has access to it.
+
+I’ll check the repository’s PostgreSQL installation notes first, then map the SSL and `10.0.0.0/24` rules to the exact Fedora config files and commands. The key distinction is that PostgreSQL needs both server certificates and matching `pg_hba.conf` rules; changing only one will not enable the two connection paths.
+
+Read , lines 1 to 260
+
+Use PostgreSQL’s `hostssl` rules. This forces SSL for both the laptop and the production Hetzner server.
+
+### 1. Find the active configuration paths
+
+On the PostgreSQL server:
+
+```bash
+sudo -u postgres psql -c "SHOW config_file; SHOW hba_file;"
+```
+
+Usually PostgreSQL 18 uses:
+
+```text
+/var/lib/pgsql/18/data/postgresql.conf
+/var/lib/pgsql/18/data/pg_hba.conf
+```
+
+### 2. Enable SSL and private-network listening
+
+Edit `postgresql.conf`:
+
+```bash
+sudo vi /var/lib/pgsql/18/data/postgresql.conf
+```
+
+Set:
+
+```conf
+listen_addresses = '10.0.0.1,localhost'
+ssl = on
+ssl_min_protocol_version = 'TLSv1.2'
+password_encryption = 'scram-sha-256'
+```
+
+Replace `10.0.0.1` with the private IP address of the PostgreSQL server.
+
+Do not use `listen_addresses = '*'` unless it is required.
+
+### 3. Install the server certificate
+
+PostgreSQL requires a certificate and private key. For production, use a certificate issued by your internal CA or a trusted certificate authority.
+
+Expected files:
+
+```text
+/var/lib/pgsql/18/data/server.crt
+/var/lib/pgsql/18/data/server.key
+```
+
+Set ownership and permissions:
+
+```bash
+sudo chown postgres:postgres /var/lib/pgsql/18/data/server.crt
+sudo chown postgres:postgres /var/lib/pgsql/18/data/server.key
+sudo chmod 644 /var/lib/pgsql/18/data/server.crt
+sudo chmod 600 /var/lib/pgsql/1ALTER DATABASE graintrade_db OWNER TO graintrade_user;
+ALTER SCHEMA public OWNER TO graintrade_user;
+
+ALTER TABLE public.categories OWNER TO graintrade_user;
+ALTER TABLE public.item_telegram_messages OWNER TO graintrade_user;
+ALTER TABLE public.items OWNER TO graintrade_user;
+ALTER TABLE public.items_users OWNER TO graintrade_user;
+ALTER TABLE public.parent_categories OWNER TO graintrade_user;
+ALTER TABLE public.payments OWNER TO graintrade_user;
+ALTER TABLE public.subscriptions OWNER TO graintrade_user;
+ALTER TABLE public.tarifs OWNER TO graintrade_user;
+ALTER TABLE public.user_notification_preferences OWNER TO graintrade_user;
+ALTER TABLE public.users OWNER TO graintrade_user;8/data/server.key
+sudo restorecon -v /var/lib/pgsql/18/data/server.crt /var/lib/pgsql/18/data/server.key
+```
+
+For testing only, a self-signed certificate can be generated:
+
+```bash
+sudo -u postgres openssl req -new -x509 -nodes \
+  -days 365 \
+  -newkey rsa:4096 \
+  -keyout /var/lib/pgsql/18/data/server.key \
+  -out /var/lib/pgsql/18/data/server.crt \
+  -subj "/CN=postgres-private"
+```
+
+For `verify-full`, the certificate must contain the PostgreSQL server hostname or IP in its SAN field.
+
+### 4. Require SSL in `pg_hba.conf`
+
+Edit:
+
+```bash
+sudo vi /var/lib/pgsql/18/data/pg_hba.conf
+```
+
+Add rules near the top:
+
+```conf
+# Production application server over the Hetzner private network
+hostssl  graindb  grainuser  10.0.0.20/32     scram-sha-256
+
+# Maintenance laptop on the private network
+hostssl  graindb  maintenance_user  10.0.0.0/24  scram-sha-256
+```
+
+Replace:
+
+- `graindb` with your database name
+- `grainuser` with the production role
+- `maintenance_user` with a separate maintenance role
+- `10.0.0.20` with the production server’s private IP
+
+Use separate PostgreSQL users for the application and maintenance access.
+
+The `hostssl` keyword means non-SSL connections are rejected. Do not add equivalent `host` rules afterward, because they would allow unencrypted connections.
+
+Create the maintenance role if needed:
+
+```bash
+sudo -u postgres psql
+```
+
+```sql
+CREATE ROLE maintenance_user LOGIN PASSWORD 'use-a-long-random-password';
+GRANT CONNECT ON DATABASE graindb TO maintenance_user;
+```
+
+Grant only the required database privileges.
+
+### 5. Open only the private PostgreSQL port
+
+On Fedora:
+
+```bash
+sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.0.0.0/24" port port="5432" protocol="tcp" accept'
+sudo firewall-cmd --reload
+```
+
+Do not open port `5432` to `0.0.0.0/0`.
+
+Also restrict PostgreSQL access in the Hetzner firewall to the private network.
+
+### 6. Reload PostgreSQL
+
+```bash
+sudo systemctl restart postgresql-18
+sudo systemctl status postgresql-18
+```
+
+Check that SSL is enabled:
+
+```bash
+sudo -u postgres psql -c "SHOW ssl; SHOW listen_addresses;"
+```
+
+### 7. Test from both clients
+
+For a basic encrypted connection:
+
+```bash
+psql "host=10.0.0.1 port=5432 dbname=graindb user=grainuser sslmode=require"
+```
+
+Verify the active SSL connection:
+
+```sql
+\conninfo
+```
+
+For proper certificate verification, copy the CA certificate to each client and use:
+
+```bash
+psql "host=postgres-private.example dbname=graindb user=grainuser sslmode=verify-full sslrootcert=/path/to/ca.crt"
+```
+
+`sslmode=require` encrypts traffic but does not verify that you connected to the correct server. `verify-full` is the preferred production setting.
+
+The laptop must actually have a route to `10.0.0.0/24`. If it is outside the Hetzner private network, use a VPN such as WireGuard or Tailscale; a normal local laptop cannot directly reach a Hetzner `10.0.0.x` address.
+
+Yes, making `graintrade_user` the database owner is sensible for this application, but it will not automatically change ownership of tables that were created by `postgres`. I’ll first inventory the current object owners and the app’s likely required tables, then I’ll give you the safest ownership/grant migration.
+
+Ran terminal command:  ssh -o ConnectTimeout=10 [root@62.238.42.20](mailto:root@62.238.42.20) "sudo -u postgres psql -d graintrade_db -P pager=off -c "SELECT n.nspname AS schema_name, c.relname AS object_name, CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' WHEN 'S' THEN 'sequence' ELSE c.relkind::text END AS object_type, pg_get_userbyid(c.relowner) AS owner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND c.relkind IN ('r','p','v','m','S') ORDER BY n.nspname, c.relname;""
+
+Yes, for an application database this is a sensible setup. However, changing the database owner alone will **not** change ownership of tables created earlier by `postgres`.
+
+Your inventory shows all application tables are currently owned by `postgres`. Run this on the PostgreSQL server:
+
+```bash
+sudo -u postgres psql -d graintrade_db
+```
+
+```sql
+ALTER DATABASE graintrade_db OWNER TO graintrade_user;
+ALTER SCHEMA public OWNER TO graintrade_user;
+
+ALTER TABLE public.categories OWNER TO graintrade_user;
+ALTER TABLE public.item_telegram_messages OWNER TO graintrade_user;
+ALTER TABLE public.items OWNER TO graintrade_user;
+ALTER TABLE public.items_users OWNER TO graintrade_user;
+ALTER TABLE public.parent_categories OWNER TO graintrade_user;
+ALTER TABLE public.payments OWNER TO graintrade_user;
+ALTER TABLE public.subscriptions OWNER TO graintrade_user;
+ALTER TABLE public.tarifs OWNER TO graintrade_user;
+ALTER TABLE public.user_notification_preferences OWNER TO graintrade_user;
+ALTER TABLE public.users OWNER TO graintrade_user;
+```
+
+Transfer the application sequences too:
+
+```sql
+ALTER SEQUENCE public.categories_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.item_telegram_messages_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.items_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.items_users_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.payments_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.subscriptions_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.tarifs_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.user_notification_preferences_id_seq OWNER TO graintrade_user;
+ALTER SEQUENCE public.users_id_seq OWNER TO graintrade_user;
+```
+
+Grant existing privileges as a safety net:
+
+```sql
+GRANT USAGE ON SCHEMA public TO graintrade_user;
+GRANT SELECT, INSERT, UPDATE, DELETE
+ON ALL TABLES IN SCHEMA public TO graintrade_user;
+
+GRANT USAGE, SELECT, UPDATE
+ON ALL SEQUENCES IN SCHEMA public TO graintrade_user;
+```
+
+Do not transfer ownership of PostGIS system objects such as `spatial_ref_sys` or the `tiger` schema.
+
+Going forward, run application migrations and seed scripts as `graintrade_user`, not `postgres`:
+
+```bash
+PGPASSWORD='your-password' psql \
+  -h 10.0.0.2 \
+  -U graintrade_user \
+  -d graintrade_db \
+  -f seed.sql
+```
+
+This prevents future tables from being owned by `postgres` and avoids repeating the permission problem.
