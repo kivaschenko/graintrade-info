@@ -20,14 +20,13 @@ export function loadConsent() {
     }
 }
 
-export function saveConsent(consent) {
+export function saveConsent() {
     if (!isBrowser()) {
         return;
     }
     try {
         const payload = {
             necessary: true,
-            analytics: Boolean(consent?.analytics),
             updatedAt: new Date().toISOString(),
         };
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -43,13 +42,9 @@ export function clearConsent() {
     window.localStorage.removeItem(STORAGE_KEY);
 }
 
-export function hasAnalyticsConsent(consent) {
-    return Boolean(consent && consent.analytics === true);
-}
-
 export function getConsentStatus(consent) {
     if (!consent) {
         return 'pending';
     }
-    return consent.analytics ? 'granted' : 'denied';
+    return 'granted';
 }

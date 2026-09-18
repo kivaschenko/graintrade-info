@@ -61,26 +61,6 @@
             </div>
           </section>
 
-          <section class="cookie-settings__section">
-            <div class="d-flex align-items-start justify-content-between">
-              <div>
-                <h3 class="cookie-settings__section-title">{{ $t('cookieConsent.analyticsTitle') }}</h3>
-                <p class="cookie-settings__section-text">{{ $t('cookieConsent.analyticsDescription') }}</p>
-              </div>
-              <div class="form-check form-switch">
-                <input
-                  class="form-check-input"
-                  type="checkbox"
-                  id="analytics-cookies"
-                  v-model="analyticsEnabled"
-                >
-                <label class="form-check-label" for="analytics-cookies">
-                  {{ $t('cookieConsent.analyticsLabel') }}
-                </label>
-              </div>
-            </div>
-          </section>
-
           <footer class="cookie-settings__footer">
             <button type="button" class="btn btn-outline-secondary" @click="rejectAll">
               {{ $t('cookieConsent.reject') }}
@@ -118,7 +98,6 @@ export default {
     return {
       bannerDismissed: false,
       settingsOpen: false,
-      analyticsEnabled: false,
     };
   },
   computed: {
@@ -130,8 +109,6 @@ export default {
     status: {
       immediate: true,
       handler(newStatus) {
-        const granted = newStatus === 'granted';
-        this.analyticsEnabled = granted;
         if (newStatus !== 'pending') {
           this.bannerDismissed = true;
         }
@@ -145,11 +122,9 @@ export default {
   },
   methods: {
     acceptAll() {
-      this.analyticsEnabled = true;
       this.submitConsent();
     },
     rejectAll() {
-      this.analyticsEnabled = false;
       this.submitConsent();
     },
     openSettingsPanel() {
@@ -167,9 +142,7 @@ export default {
       this.submitConsent();
     },
     submitConsent() {
-      this.$emit('update-consent', {
-        analytics: this.analyticsEnabled,
-      });
+      this.$emit('update-consent', {});
       this.settingsOpen = false;
       this.$emit('close-settings');
       this.bannerDismissed = true;

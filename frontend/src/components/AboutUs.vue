@@ -73,7 +73,7 @@ export default {
           ],
           about_future_title: "Future Plans",
           about_future_list: [
-            "Expand site functionality with price monitoring, news, and analytics.",
+            "Expand site functionality with price monitoring and news.",
             "Add options for posting offers and searching for partners in agribusiness.",
             "Continue improving the platform based on user feedback."
           ],
