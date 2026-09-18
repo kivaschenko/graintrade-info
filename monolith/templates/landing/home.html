@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}GrainTrade Home{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Modern grain offers platform</h1>
+  <p>Add offers from web and Telegram, search using smart filters and semantic matching.</p>
+  <div class="actions">
+    <a class="btn" href="/offers/new/">Create offer</a>
+    <a class="btn secondary" href="/offers/search/">Find offers</a>
+  </div>
+</section>
+<section>
+  <h2>Landing pages</h2>
+  <div class="cards">
+    {% for page in pages %}
+      <a class="card" href="/landing/{{ page.slug }}/">
+        <h3>{{ page.title }}</h3>
+        <p>{{ page.hero_text }}</p>
+      </a>
+    {% empty %}
+      <p>No landing pages yet.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

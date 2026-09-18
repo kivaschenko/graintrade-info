@@ -32,6 +32,17 @@ GrainTrade is a microservices platform for agricultural commodity trading in Ukr
 - Architecture audit: [ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)
 - Business roadmap: [docs/ProjectAudit_BusinessRoadmap.md](docs/ProjectAudit_BusinessRoadmap.md)
 
+
+## Monolith migration draft (Django)
+
+A first-draft Django monolith is now available in `/home/runner/work/graintrade-info/graintrade-info/monolith`.
+
+- No PostGIS and no map services in the monolith flow
+- Offers store only `latitude` and `longitude`
+- Slug-based URLs for offers and landing pages
+- Telegram ingest endpoint and outbound notifications
+- Run with `docker-compose.monolith.yaml` for the new architecture
+
 ## Services
 
 | Service | Port | Role |
