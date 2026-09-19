@@ -16,12 +16,10 @@
 import NavbarMenu from './components/NavbarMenu.vue'; // Adjust path as needed
 import FooterPage from './components/FooterPage.vue';
 import CookieConsentBanner from './components/CookieConsentBanner.vue';
-import { initAnalytics, disableAnalytics } from './config/analytics';
 import {
   loadConsent,
   saveConsent,
   getConsentStatus,
-  hasAnalyticsConsent,
 } from './utils/cookie-consent';
 
 export default {
@@ -39,21 +37,11 @@ export default {
     };
   },
   methods: {
-    updateConsent(preferences) {
-      const consent = {
-        analytics: Boolean(preferences?.analytics),
-      };
-      saveConsent(consent);
+    updateConsent() {
+      saveConsent({});
       const normalized = loadConsent();
-      const analyticsEnabled = hasAnalyticsConsent(normalized);
       this.cookieStatus = getConsentStatus(normalized);
       this.showCookieSettings = false;
-
-      if (analyticsEnabled) {
-        initAnalytics();
-      } else {
-        disableAnalytics();
-      }
     },
     openCookieSettings() {
       this.showCookieSettings = true;

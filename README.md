@@ -23,7 +23,6 @@
 > I’m happy to walk through design decisions, trade-offs, and next milestones. Feel free to reach out via email listed below.
 
 [![License](https://img.shields.io/badge/license-AGPL%20v3%20%2B%20Commercial-blue.svg)](LICENSE)
-[![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-blue)](.github/workflows/deploy.yml)
 [![Docker](https://img.shields.io/badge/Docker-Compose-blue)](docker-compose.yaml)
 
 GrainTrade is a microservices platform for agricultural commodity trading in Ukraine.
@@ -31,6 +30,7 @@ GrainTrade is a microservices platform for agricultural commodity trading in Ukr
 - Production: https://graintrade.info/
 - Architecture audit: [ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)
 - Business roadmap: [docs/ProjectAudit_BusinessRoadmap.md](docs/ProjectAudit_BusinessRoadmap.md)
+
 
 ## Services
 
@@ -40,7 +40,6 @@ GrainTrade is a microservices platform for agricultural commodity trading in Ukr
 | Chat Room | 8001 | Real-time chat |
 | Notifications | 8002 | Email/notification workflows |
 | Landing Service | 8003 | Marketing pages |
-| Data Pipeline | 8004 | Forecasting and analytics API |
 | Frontend | 8080 | Vue web app |
 
 Infrastructure: PostgreSQL (5432), Redis (6379), RabbitMQ (5672/15672).
@@ -65,7 +64,6 @@ cd graintrade-info
 cp backend/sample_env backend/.env
 cp chat-room/.env.prod.example chat-room/.env
 cp notifications/.env.prod.example notifications/.env
-cp data-pipeline/.env.example data-pipeline/.env
 ```
 
 Create `frontend/.env.production` manually (required by compose) with at least:
@@ -74,7 +72,6 @@ Create `frontend/.env.production` manually (required by compose) with at least:
 VUE_APP_BACKEND_URL=http://localhost:8000
 VUE_APP_CHAT_HTTP_URL=http://localhost:8001
 VUE_APP_CHAT_WS_URL=ws://localhost:8001
-VUE_APP_DATA_PIPELINE_API_URL=http://localhost:8004
 VUE_APP_MAPBOX_TOKEN=your_mapbox_token
 ```
 
@@ -92,7 +89,6 @@ curl http://localhost:8000/health
 curl http://localhost:8001/health
 curl http://localhost:8002/health
 curl http://localhost:8003/health
-curl http://localhost:8004/health
 ```
 
 Main URLs:
@@ -101,7 +97,6 @@ Main URLs:
 - Backend docs: http://localhost:8000/docs
 - Chat docs: http://localhost:8001/docs
 - Notifications docs: http://localhost:8002/docs
-- Data Pipeline docs: http://localhost:8004/docs
 
 ## Production Compose
 
@@ -117,34 +112,9 @@ Main URLs:
 - [backend/README.md](backend/README.md)
 - [chat-room/README.md](chat-room/README.md)
 - [notifications/README.md](notifications/README.md)
-- [data-pipeline/README.md](data-pipeline/README.md)
 - [frontend/README.md](frontend/README.md)
 - [landing-service/README.md](landing-service/README.md)
-- [monitoring/README.md](monitoring/README.md)
 
-## Repository Layout
-
-```text
-graintrade-info/
-|- backend/
-|- chat-room/
-|- notifications/
-|- data-pipeline/
-|- frontend/
-|- landing-service/
-|- monitoring/
-|- cron_services/
-|- parsers/
-|- docker-compose.yaml
-|- docker-compose.prod.yaml
-`- README.md
-```
-
-## Development Notes
-
-- Root compose file [docker-compose.yaml](docker-compose.yaml) builds services from source.
-- CI/CD workflow is in [.github/workflows/deploy.yml](.github/workflows/deploy.yml).
-- Monitoring-related helper scripts live in the repository root and [monitoring](monitoring).
 
 ## Contributing
 
