@@ -82,6 +82,106 @@ Target a deployable core of **backend + PostgreSQL/PostGIS + frontend/static sit
 - Keep Vue for the operator/desktop experience. Deliver Telegram-first mobile value before committing to native mobile apps. A PWA is a later wrapper, not the product strategy.
 - Add an outbox plus idempotency keys for inbound messenger events, publish actions, and payment webhooks. Bot providers retry requests; duplicate offers and messages will otherwise become a trust problem.
 
+## Django Monolith Decision
+
+### Recommendation: yes, rebuild the retained product as Django
+
+For this paused product with no active users, a Django monolith is a sensible investment. It consolidates the things a solo marketplace developer otherwise has to assemble and maintain separately: authentication, permissions, admin back office, ORM, migrations, forms, validation, sessions, security defaults, and staff workflows. GeoDjango works with PostGIS, so deterministic radius and region search remain first-class database operations.
+
+This is **not** primarily a hardware optimization. A small FastAPI app and a small Django app have similar idle resource use. The gain comes from deleting the chat, notification, queue, and duplicated data-access services, and from using Django's mature built-ins instead of custom application infrastructure. The price is learning Django's conventions and accepting its ORM/admin patterns. That trade is favorable here.
+
+Do not translate the old system file by file. Start a clean Django project and recreate only the validated target flow. Porting old routers, models, Vue assumptions, payment integrations, and deployment configuration would carry the same complexity into a new framework.
+
+### Target shape
+
+```text
+graintrade/
+	config/                 Django settings, URLs, ASGI/WSGI
+	apps/
+		accounts/             custom user model, profiles, staff roles
+		offers/               taxonomy, offer drafts, published offers, GeoDjango search
+		telegram/             webhook, parse-confirm-publish conversation
+		alerts/               saved searches, delivery records, management command worker
+		core/                 shared settings, health check, audit/outbox primitives
+	templates/              Django admin and minimal server-rendered pages if useful
+	static/                 small public assets
+	tests/                  behavior-focused tests by app
+```
+
+Keep Vue only if it demonstrably gives a better interactive offer search/map experience. For the first pilot, Django templates plus a small amount of progressive enhancement are enough for the public offer detail, search list, and admin pages. A Telegram-first flow does not need an SPA. If Vue survives, make it a separate, thin frontend that consumes a deliberately small Django API; do not rebuild Vue and Django at the same time.
+
+Use Django admin as the initial operations console: review taxonomy aliases, inspect parse failures, correct draft offers, pause abusive listings, and view alert deliveries. It is not the customer product, but it removes weeks of internal-tool work.
+
+### Explicit technical choices
+
+| Concern | Choice | Reason |
+|---|---|---|
+| Framework | Django with GeoDjango and a currently supported LTS release | Integrated admin, auth, migrations, and PostGIS support. |
+| API | Start with ordinary Django views; add Django REST Framework only for a real Vue/mobile API boundary | Avoid building two interfaces before validating the workflow. |
+| Async work | Django management command started by systemd/Quadlet, backed by a PostgreSQL jobs/outbox table | No Celery, Redis, or RabbitMQ until throughput/retry requirements prove they are needed. |
+| Telegram | One webhook view plus an idempotent update table | Durable and simple; bot retries cannot create duplicate offers. |
+| Database | Existing PostgreSQL/PostGIS, with a new Django-owned schema/migration history | Keep one operational database; do not bind the new domain to legacy tables. |
+| Frontend | Telegram first; server-rendered mobile web second | Eliminates immediate SPA and API maintenance work. |
+| Packages | `uv` with `pyproject.toml` and committed `uv.lock` | Fast, repeatable installation without Poetry. |
+| Containers | Rootless Podman + Quadlet | Fits Fedora and keeps runtime supervision explicit. |
+
+Avoid Django Channels, Celery, Elasticsearch, a vector database, and a microservice split in the first release. None is required for text parsing, webhook handling, PostGIS search, an admin console, or a scheduled alert loop.
+
+### Migration roadmap
+
+#### Stage A: Decide scope and preserve evidence (1-2 days)
+
+1. Archive the existing repository state with a tag and database backup. Do not make the old app the migration target.
+2. Write a one-page target contract manually: users, category aliases, offer draft, published offer, saved search, Telegram update, outbound delivery, and audit/outbox event.
+3. Declare legacy components `delete`: chat-room, standalone notifications, RabbitMQ, Redis unless a measured need survives, in-repository data-pipeline, Mapbox-first pages, and payment/subscription features until the pilot has usage.
+4. Choose whether this Django project replaces the repository root or lives in a new repository. Prefer a new repository if a clean Git history will help you think clearly; preserve this repository read-only as a portfolio archive.
+
+**Exit condition:** you can describe the first user flow in one sentence and name every persisted model it needs.
+
+#### Stage B: Build the thin vertical slice (5-8 days)
+
+1. Bootstrap Django with uv, a custom user model from day one, PostgreSQL/PostGIS settings, environment-based configuration, and health check.
+2. Create `offers` models and migrations for taxonomy, location, draft, published offer, and status transitions. Use GeoDjango `PointField` and database constraints for invariants.
+3. Configure Django admin for all models, with filters for status, commodity, region, and parse confidence. Build no custom staff dashboard.
+4. Add exact full-text/radius search and tests for both. Keep mapping optional and absent from the initial request path.
+5. Create a simple public, mobile-first offer list/detail page with safe filtering. Use server-rendered pages first.
+
+**Exit condition:** a staff user can create, publish, pause, search, and inspect an offer through Django admin and the public web page.
+
+#### Stage C: Add Telegram without automation risk (5-8 days)
+
+1. Add a webhook endpoint protected by Telegram's secret token; persist each update ID before processing it.
+2. Implement a deterministic parser for a small Ukrainian/English format. Use the existing LLM parser only behind a boundary that returns a draft and confidence, never a published offer.
+3. Render a concise draft preview and support `Publish`, `Cancel`, and edit-one-field actions. Record the original text and every correction.
+4. Use Django transactions and an outbox record when publishing. Send Telegram responses after commit so retries cannot create mismatched state.
+5. Write end-to-end tests with captured Telegram update fixtures for duplicate, malformed, and ambiguous messages.
+
+**Exit condition:** an allow-listed pilot user can publish one offer from Telegram, see it on the web, and safely retry the same update.
+
+#### Stage D: Add alerts and controlled operations (3-5 days)
+
+1. Implement saved searches with explicit commodity, direction, location/radius, and price conditions.
+2. Run a single idempotent management command on a systemd/Quadlet timer to process the jobs/outbox table and send Telegram alerts.
+3. Add delivery status, retry limit, and failure visibility in Django admin. Do not add a queue broker merely for scheduled alerts.
+4. Add database backup verification, structured logs, and a minimal metric page before accepting external users.
+
+**Exit condition:** one alert can be delivered once, recorded, retried safely after a transient failure, and audited by the operator.
+
+#### Stage E: Retire legacy code deliberately (2-4 days)
+
+1. Confirm the Django slice meets its acceptance tests, then remove old Compose services and stale deployment/docs from the active repository.
+2. Do not migrate old data unless it is necessary for pilot value. If needed, write one import command from a documented export; do not share legacy tables between apps.
+3. Retire the FastAPI deployment only after an end-to-end Podman/Quadlet staging run and a database restore test.
+4. Keep the legacy code tagged or archived, not half-running beside the monolith.
+
+**Exit condition:** production has one Django web service, PostgreSQL/PostGIS, static assets, and only a timer/worker when alerts are enabled.
+
+### Stop conditions
+
+- Stop the framework migration if Stage B exceeds two weeks without a working offer lifecycle. Reduce scope; do not add APIs, maps, payments, or semantic search to compensate.
+- Do not implement billing or WhatsApp until a small Telegram pilot demonstrates repeat publishing and meaningful replies.
+- Do not migrate historical records just because they exist. Migrate only data required for a real user or compliance obligation.
+
 ## KISS Refactor Roadmap
 
 ### Principles and boundaries
