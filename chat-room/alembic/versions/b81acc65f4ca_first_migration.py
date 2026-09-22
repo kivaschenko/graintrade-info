@@ -40,37 +40,37 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_messages_sender_id"), "messages", ["sender_id"], unique=False
     )
-    op.drop_table("items_users")
-    op.drop_index(op.f("idx_tarifs_scope"), table_name="tarifs")
-    op.drop_index(op.f("tarifs_scope_idx"), table_name="tarifs")
-    op.drop_index(op.f("tarifs_terms_idx"), table_name="tarifs")
-    op.drop_table("tarifs")
-    op.drop_table("users")
-    op.drop_index(op.f("categories_name_idx"), table_name="categories")
-    op.drop_index(op.f("categories_ua_name_idx"), table_name="categories")
-    op.drop_index(op.f("idx_categories_parent"), table_name="categories")
-    op.drop_table("categories")
-    op.drop_index(op.f("idx_subscriptions_status_end_date"), table_name="subscriptions")
-    op.drop_table("subscriptions")
-    op.drop_index(
-        op.f("idx_payments_additional_info"),
-        table_name="payments",
-        postgresql_using="gin",
-    )
-    op.drop_index(op.f("idx_payments_created_at"), table_name="payments")
-    op.drop_index(op.f("idx_payments_order_id"), table_name="payments")
-    op.drop_index(op.f("idx_payments_order_status"), table_name="payments")
-    op.drop_index(op.f("idx_payments_payment_id"), table_name="payments")
-    op.drop_index(op.f("idx_payments_sender_email"), table_name="payments")
-    op.drop_table("payments")
-    op.drop_index(op.f("items_country_idx"), table_name="items")
-    op.drop_index(op.f("items_created_at_idx"), table_name="items")
-    op.drop_index(op.f("items_geom_idx"), table_name="items", postgresql_using="gist")
-    op.drop_index(op.f("items_offer_type_idx"), table_name="items")
-    op.drop_index(op.f("items_region_idx"), table_name="items")
-    op.drop_table("items")
-    op.drop_table("parent_categories")
-    op.drop_table("spatial_ref_sys")
+    # op.drop_table("items_users")
+    # op.drop_index(op.f("idx_tarifs_scope"), table_name="tarifs")
+    # op.drop_index(op.f("tarifs_scope_idx"), table_name="tarifs")
+    # op.drop_index(op.f("tarifs_terms_idx"), table_name="tarifs")
+    # op.drop_table("tarifs")
+    # op.drop_table("users")
+    # op.drop_index(op.f("categories_name_idx"), table_name="categories")
+    # op.drop_index(op.f("categories_ua_name_idx"), table_name="categories")
+    # op.drop_index(op.f("idx_categories_parent"), table_name="categories")
+    # op.drop_table("categories")
+    # op.drop_index(op.f("idx_subscriptions_status_end_date"), table_name="subscriptions")
+    # op.drop_table("subscriptions")
+    # op.drop_index(
+    #     op.f("idx_payments_additional_info"),
+    #     table_name="payments",
+    #     postgresql_using="gin",
+    # )
+    # op.drop_index(op.f("idx_payments_created_at"), table_name="payments")
+    # op.drop_index(op.f("idx_payments_order_id"), table_name="payments")
+    # op.drop_index(op.f("idx_payments_order_status"), table_name="payments")
+    # op.drop_index(op.f("idx_payments_payment_id"), table_name="payments")
+    # op.drop_index(op.f("idx_payments_sender_email"), table_name="payments")
+    # op.drop_table("payments")
+    # op.drop_index(op.f("items_country_idx"), table_name="items")
+    # op.drop_index(op.f("items_created_at_idx"), table_name="items")
+    # op.drop_index(op.f("items_geom_idx"), table_name="items", postgresql_using="gist")
+    # op.drop_index(op.f("items_offer_type_idx"), table_name="items")
+    # op.drop_index(op.f("items_region_idx"), table_name="items")
+    # op.drop_table("items")
+    # op.drop_table("parent_categories")
+    # op.drop_table("spatial_ref_sys")
     # ### end Alembic commands ###
 
 
