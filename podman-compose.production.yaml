@@ -17,7 +17,7 @@ services:
       RABBITMQ_VHOST: /
       RABBITMQ_URL: amqp://${RABBITMQ_USER:?set in .env}:${RABBITMQ_PASS:?set in .env}@rabbitmq:5672/
     ports:
-      - "127.0.0.1:8000:8000"
+      - "0.0.0.0:8000:8000"
     networks:
       - grain-network
 
@@ -37,7 +37,7 @@ services:
       RABBITMQ_VHOST: /
       RABBITMQ_URL: amqp://${RABBITMQ_USER:?set in .env}:${RABBITMQ_PASS:?set in .env}@rabbitmq:5672/
     ports:
-      - "127.0.0.1:8001:8001"
+      - "0.0.0.0:8001:8001"
     networks:
       - grain-network
 
@@ -57,7 +57,7 @@ services:
       RABBITMQ_VHOST: /
       RABBITMQ_URL: amqp://${RABBITMQ_USER:?set in .env}:${RABBITMQ_PASS:?set in .env}@rabbitmq:5672/
     ports:
-      - "127.0.0.1:8002:8002"
+      - "0.0.0.0:8002:8002"
     networks:
       - grain-network
 
@@ -78,7 +78,7 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?set in .env}
       RABBITMQ_DEFAULT_VHOST: /
     ports:
-      - "127.0.0.1:15672:15672"
+      - "0.0.0.0:15672:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     networks:
@@ -91,7 +91,7 @@ services:
     env_file:
       - ./frontend/.env.production
     ports:
-      - "127.0.0.1:8080:80"
+      - "0.0.0.0:8080:80"
     networks:
       - grain-network
 
@@ -99,7 +99,7 @@ services:
     build: ./landing-service
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8003:8003"
+      - "0.0.0.0:8003:8003"
     networks:
       - grain-network
 
