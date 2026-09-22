@@ -2,8 +2,6 @@ name: grain
 services:
   backend:
     build: ./backend
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: always
     env_file:
       - ./backend/.env
@@ -36,8 +34,6 @@ services:
 
   chat-room:
     build: ./chat-room
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: always
     env_file:
       - ./chat-room/.env
@@ -70,8 +66,6 @@ services:
 
   notifications:
     build: ./notifications
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: always
     env_file:
       - ./notifications/.env

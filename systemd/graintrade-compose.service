@@ -1,0 +1,16 @@
+[Unit]
+Description=GrainTrade application stack managed by Podman Compose
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=%h/graintrade-info
+Environment=COMPOSE_PROJECT_NAME=graintrade
+ExecStart=/usr/bin/podman-compose -f podman-compose.production.yaml up -d --build
+ExecStop=/usr/bin/podman-compose -f podman-compose.production.yaml down
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=default.target
