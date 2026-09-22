@@ -1,0 +1,112 @@
+name: graintrade
+
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:?set in .env}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?set in .env}
+      RABBITMQ_VHOST: /
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?set in .env}:${RABBITMQ_PASS:?set in .env}@rabbitmq:5672/
+    ports:
+      - "0.0.0.0:8000:8000"
+    networks:
+      - grain-network
+
+  chat-room:
+    build: ./chat-room
+    restart: unless-stopped
+    env_file:
+      - ./chat-room/.env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:?set in .env}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?set in .env}
+      RABBITMQ_VHOST: /
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?set in .env}:${RABBITMQ_PASS:?set in .env}@rabbitmq:5672/
+    ports:
+      - "0.0.0.0:8001:8001"
+    networks:
+      - grain-network
+
+  notifications:
+    build: ./notifications
+    restart: unless-stopped
+    env_file:
+      - ./notifications/.env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:?set in .env}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?set in .env}
+      RABBITMQ_VHOST: /
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?set in .env}:${RABBITMQ_PASS:?set in .env}@rabbitmq:5672/
+    ports:
+      - "0.0.0.0:8002:8002"
+    networks:
+      - grain-network
+
+  redis:
+    image: docker.io/library/redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--bind", "0.0.0.0"]
+    volumes:
+      - redis-data:/data
+    networks:
+      - grain-network
+
+  rabbitmq:
+    image: docker.io/library/rabbitmq:3-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?set in .env}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "0.0.0.0:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - grain-network
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    env_file:
+      - ./frontend/.env.production
+    ports:
+      - "0.0.0.0:8080:80"
+    networks:
+      - grain-network
+
+  landing-service:
+    build: ./landing-service
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:8003:8003"
+    networks:
+      - grain-network
+
+networks:
+  grain-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+  rabbitmq-data:
