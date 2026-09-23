@@ -156,7 +156,7 @@ VUE_APP_CHAT_WS_URL=ws://localhost:8001/ws
 VUE_APP_NOTIFICATIONS_WS_URL=ws://localhost:8002/ws
 
 # External Services
-VUE_APP_MAPBOX_ACCESS_TOKEN=pk.your_mapbox_token_here
+VUE_APP_MAPBOX_TOKEN=pk.your_mapbox_token_here
 
 # Application Settings
 VUE_APP_DEFAULT_LANGUAGE=uk
