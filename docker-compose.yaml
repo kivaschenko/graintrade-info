@@ -1,162 +1,146 @@
-name: grain
+name: graintrade
+
 services:
   backend:
     build: ./backend
-    restart: always
-    env_file:
-      - ./backend/.env
+    restart: unless-stopped
     environment:
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      REDIS_URL: redis://valkey:6379/0
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: guest
-      RABBITMQ_PASS: guest
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
       RABBITMQ_VHOST: /
-      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-3600}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      ENV: ${ENV:-production}
+      BASE_URL: ${BASE_URL:-http://localhost:8080}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      RECOVERY_SECRET: ${RECOVERY_SECRET:?Set RECOVERY_SECRET in .env}
+      RECOVERY_TOKEN_EXPIRE_MINUTES: ${RECOVERY_TOKEN_EXPIRE_MINUTES:-30}
+      LIQPAY_PUBLIC_KEY: ${LIQPAY_PUBLIC_KEY:-}
+      LIQPAY_PRIVATE_KEY: ${LIQPAY_PRIVATE_KEY:-}
+      LIQPAY_SERVER_CALLBACK_URL: ${LIQPAY_SERVER_CALLBACK_URL:-}
+      NOWPAYMENTS_API_KEY: ${NOWPAYMENTS_API_KEY:-}
+      NOWPAYMENTS_IPN: ${NOWPAYMENTS_IPN:-}
+      CAPTCHA_ENABLED: ${CAPTCHA_ENABLED:-false}
+      CAPTCHA_SECRET_KEY: ${CAPTCHA_SECRET_KEY:-}
+      CAPTCHA_MIN_SCORE: ${CAPTCHA_MIN_SCORE:-0.5}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:8000:8000"
     depends_on:
-      redis:
+      valkey:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    ports:
-      - "8000:8000"
-    volumes:
-      - ./backend:/backend
-    networks:
-      - grain-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
 
   chat-room:
     build: ./chat-room
-    restart: always
-    env_file:
-      - ./chat-room/.env
+    restart: unless-stopped
     environment:
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      REDIS_URL: redis://valkey:6379/0
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: guest
-      RABBITMQ_PASS: guest
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
       RABBITMQ_VHOST: /
-      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    ports:
+      - "127.0.0.1:8001:8001"
     depends_on:
-      redis:
+      valkey:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    ports:
-      - "8001:8001"
-    volumes:
-      - ./chat-room:/chat-room
-    networks:
-      - grain-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
 
   notifications:
     build: ./notifications
-    restart: always
-    env_file:
-      - ./notifications/.env
+    restart: unless-stopped
     environment:
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      REDIS_URL: redis://valkey:6379/0
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: guest
-      RABBITMQ_PASS: guest
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
       RABBITMQ_VHOST: /
-      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      BASE_URL: ${BASE_URL:-http://localhost:8080}
+      ENABLE_EMAIL: ${ENABLE_EMAIL:-false}
+      ENABLE_TELEGRAM: ${ENABLE_TELEGRAM:-false}
+      ENABLE_VIBER: ${ENABLE_VIBER:-false}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      MAILTRAP_HOST: ${MAILTRAP_HOST:-live.smtp.mailtrap.io}
+      MAILTRAP_PORT: ${MAILTRAP_PORT:-587}
+      MAILTRAP_USER: ${MAILTRAP_USER:-}
+      MAILTRAP_PASS: ${MAILTRAP_PASS:-}
+      BULK_MAILTRAP_HOST: ${BULK_MAILTRAP_HOST:-bulk.smtp.mailtrap.io}
+      BULK_MAILTRAP_PASS: ${BULK_MAILTRAP_PASS:-}
+      TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
+      TELEGRAM_CHANNEL_ID: ${TELEGRAM_CHANNEL_ID:-}
+      VIBER_TOKEN: ${VIBER_TOKEN:-}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
     depends_on:
-      redis:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    ports:
-      - "8002:8002"
-    volumes:
-      - ./notifications:/notifications
-    networks:
-      - grain-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
 
-  redis:
-    image: redis:7.4-alpine
-    restart: always
-    command: ["redis-server", "--appendonly", "yes", "--bind", "0.0.0.0"]
-    ports:
-      - "6379:6379"
-    networks:
-      - grain-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-
-  rabbitmq:
-    image: rabbitmq:3-management
-    restart: always
-    ports:
-      - "5672:5672"
-      - "15672:15672"
+  subscription-checker:
+    build: ./cron_services
+    restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-      RABBITMQ_DEFAULT_VHOST: /
-    networks:
-      - grain-network
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+
+  landing-service:
+    build: ./landing-service
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8003:8003"
 
   frontend:
     build:
       context: ./frontend
-    restart: always
-    env_file:
-      - ./frontend/.env.production
+      args:
+        VUE_APP_BACKEND_URL: ${VUE_APP_BACKEND_URL:-http://localhost:8000}
+        VUE_APP_CHAT_HTTP_URL: ${VUE_APP_CHAT_HTTP_URL:-http://localhost:8001}
+        VUE_APP_CHAT_WS_URL: ${VUE_APP_CHAT_WS_URL:-ws://localhost:8001}
+        VUE_APP_MAPBOX_TOKEN: ${VUE_APP_MAPBOX_TOKEN:-}
+        VUE_APP_CAPTCHA_ENABLED: ${VUE_APP_CAPTCHA_ENABLED:-false}
+        VUE_APP_CAPTCHA_SITE_KEY: ${VUE_APP_CAPTCHA_SITE_KEY:-}
+    restart: unless-stopped
     ports:
-      - "8080:80"
-    networks:
-      - grain-network
-    depends_on:
-      - backend
-      - chat-room
+      - "127.0.0.1:8080:80"
 
-  landing-service:
-    build: ./landing-service
-    restart: always
-    ports:
-      - "8003:8003"
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes"]
     volumes:
-      - ./landing-service:/landing-service
-    networks:
-      - grain-network
+      - valkey-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
-networks:
-  grain-network:
-    driver: bridge
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  valkey-data:
+  rabbitmq-data:

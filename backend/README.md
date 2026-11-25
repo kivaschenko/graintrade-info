@@ -1,7 +1,7 @@
 # Backend Service - GrainTrade API
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115.4+-00a96e?style=flat&logo=fastapi)](https://fastapi.tiangolo.com/)
-[![Python](https://img.shields.io/badge/Python-3.12+-blue?style=flat&logo=python)](https://python.org/)
+[![Python](https://img.shields.io/badge/Python-3.14-blue?style=flat&logo=python)](https://python.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16+-336791?style=flat&logo=postgresql)](https://postgresql.org/)
 
 ## Overview
@@ -29,15 +29,15 @@ The main backend service for the GrainTrade platform - a high-performance asynch
 
 ### Core Framework
 - **FastAPI 0.115.4+**: Modern, fast web framework with automatic API documentation
-- **Python 3.12+**: Latest Python with enhanced performance and type hints
+- **Python 3.14**: Container runtime
 - **Uvicorn/Gunicorn**: ASGI server for production deployment
 
 ### Database & Storage
-- **PostgreSQL 16+**: Primary database with ACID compliance
+- **Neon PostgreSQL**: Managed database with ACID compliance
 - **PostGIS**: Geospatial extension for location-based operations
 - **SQLAlchemy 2.0**: Modern async ORM with advanced querying
 - **Asyncpg**: High-performance PostgreSQL driver
-- **Redis**: Caching and session storage
+- **Valkey**: Redis-protocol caching and session storage
 
 ### Integration & Communication
 - **RabbitMQ**: Message broker for service communication
@@ -108,9 +108,9 @@ backend/
 ## 🚀 Quick Start
 
 ### Prerequisites
-- **Python 3.12+**: Latest Python version
-- **PostgreSQL 16+**: With PostGIS extension
-- **Redis 7+**: For caching and sessions
+- **Python 3.14**: Container runtime
+- **Neon PostgreSQL**: External database
+- **Valkey**: Cache and session store
 - **RabbitMQ 3.12+**: Message broker
 - **Poetry**: Dependency management
 
@@ -197,8 +197,8 @@ fastapi dev app/main.py
 
 #### Option B: Docker Development
 ```bash
-# From the project root
-docker-compose up backend --build
+# From the project root, after configuring .env
+docker compose up --build backend
 ```
 
 ### 4. Access the Application
@@ -306,10 +306,10 @@ docker run -d \
 
 ```bash
 # Production deployment
-docker-compose up -d backend
+docker compose up --build -d backend
 
 # Development with auto-reload
-docker-compose -f docker-compose.dev.yaml up backend
+docker compose up --build backend
 ```
 
 ### Production Checklist

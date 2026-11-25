@@ -9,14 +9,10 @@ logging.basicConfig(
 
 def get_db_connection():
     try:
-        conn = psycopg2.connect(
-            dbname=os.getenv("POSTGRES_DB", "postgres"),
-            user=os.getenv("POSTGRES_USER", "admin"),
-            password=os.getenv("POSTGRES_PASSWORD", "test_password"),
-            host=os.getenv("POSTGRES_HOST", "db"),
-            port=os.getenv("POSTGRES_PORT", "5432"),
-        )
-        return conn
+        database_url = os.getenv("DATABASE_URL")
+        if not database_url:
+            raise ValueError("DATABASE_URL not defined!")
+        return psycopg2.connect(database_url)
     except Exception as e:
         logging.error(f"Database connection error: {e}")
         raise

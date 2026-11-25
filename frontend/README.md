@@ -132,7 +132,7 @@ frontend/
 ## 🚀 Quick Start
 
 ### Prerequisites
-- **Node.js 16+**: Latest LTS version recommended
+- **Node.js 22+**: LTS version recommended
 - **npm 8+**: Package manager
 - **Backend API**: GrainTrade backend service running
 - **Mapbox Account**: For mapping features
@@ -147,13 +147,11 @@ cp .env.example .env.local
 Configure your `.env.local`:
 ```env
 # API Endpoints
-VUE_APP_API_BASE_URL=http://localhost:8000
-VUE_APP_CHAT_API_URL=http://localhost:8001
-VUE_APP_NOTIFICATIONS_API_URL=http://localhost:8002
+VUE_APP_BACKEND_URL=http://localhost:8000
+VUE_APP_CHAT_HTTP_URL=http://localhost:8001
 
 # WebSocket Connections
-VUE_APP_CHAT_WS_URL=ws://localhost:8001/ws
-VUE_APP_NOTIFICATIONS_WS_URL=ws://localhost:8002/ws
+VUE_APP_CHAT_WS_URL=ws://localhost:8001
 
 # External Services
 VUE_APP_MAPBOX_TOKEN=pk.your_mapbox_token_here
@@ -733,7 +731,7 @@ docker run -d \
   graintrade-frontend:latest
 
 # Using Docker Compose
-docker-compose up -d frontend
+docker compose up --build -d frontend
 ```
 
 ## 📊 Performance & Optimization

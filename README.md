@@ -6,7 +6,7 @@
 >
 > Highlights:
 > - End-to-end ownership: architecture, backend (FastAPI), frontend (Vue 3), infrastructure, CI/CD.
-> - Event-driven microservices: RabbitMQ, Redis caching, WebSocket real-time chat/notifications.
+> - Event-driven microservices: RabbitMQ, Valkey caching, WebSocket real-time chat/notifications.
 > - Observability and security: Prometheus + Grafana, Apache reverse proxy, SSL, rate limiting.
 >
 > What to expect:
@@ -38,11 +38,11 @@ GrainTrade is a microservices platform for agricultural commodity trading in Ukr
 |---|---:|---|
 | Backend | 8000 | Main API |
 | Chat Room | 8001 | Real-time chat |
-| Notifications | 8002 | Email/notification workflows |
+| Notifications | — | Email/notification workflows |
 | Landing Service | 8003 | Marketing pages |
 | Frontend | 8080 | Vue web app |
 
-Infrastructure: PostgreSQL (5432), Redis (6379), RabbitMQ (5672/15672).
+The stack uses Neon for PostgreSQL and includes private RabbitMQ and Valkey containers.
 
 ## Quick Start (Local via Docker)
 
@@ -51,43 +51,31 @@ Infrastructure: PostgreSQL (5432), Redis (6379), RabbitMQ (5672/15672).
 - Docker and Docker Compose
 - Git
 
-### 1. Clone
+### 1. Clone and configure
 
 ```bash
 git clone https://github.com/kivaschenko/graintrade-info.git
 cd graintrade-info
+cp .env.example .env
 ```
 
-### 2. Create environment files
+Edit `.env` and set your Neon `DATABASE_URL`, unique `RABBITMQ_PASS`,
+`JWT_SECRET`, and `RECOVERY_SECRET`. URL-encode special characters in the
+Neon username and password. Set the payment, email, Telegram, CAPTCHA, and
+Mapbox values for any integrations you use.
+
+### 2. Build and start
 
 ```bash
-cp backend/sample_env backend/.env
-cp chat-room/.env.prod.example chat-room/.env
-cp notifications/.env.prod.example notifications/.env
+docker compose up --build -d
 ```
 
-Create `frontend/.env.production` manually (required by compose) with at least:
-
-```env
-VUE_APP_BACKEND_URL=http://localhost:8000
-VUE_APP_CHAT_HTTP_URL=http://localhost:8001
-VUE_APP_CHAT_WS_URL=ws://localhost:8001
-VUE_APP_MAPBOX_TOKEN=your_mapbox_token
-```
-
-### 3. Start the stack
+### 3. Verify
 
 ```bash
-docker-compose up -d --build
-```
-
-### 4. Verify
-
-```bash
-docker-compose ps
+docker compose ps
 curl http://localhost:8000/health
 curl http://localhost:8001/health
-curl http://localhost:8002/health
 curl http://localhost:8003/health
 ```
 
@@ -96,16 +84,32 @@ Main URLs:
 - Frontend: http://localhost:8080
 - Backend docs: http://localhost:8000/docs
 - Chat docs: http://localhost:8001/docs
-- Notifications docs: http://localhost:8002/docs
+- RabbitMQ management: http://localhost:15672
 
-## Production Compose
+The example sets `ENV=production`, which hides the backend API docs. Set
+`ENV=development` in `.env` to view them locally.
 
-- Use [docker-compose.prod.yaml](docker-compose.prod.yaml) for prebuilt images.
-- This file expects service env files under an `envs/` directory:
-  - `envs/backend.env`
-  - `envs/chat-room.env`
-  - `envs/notifications.env`
-  - `envs/data-pipeline.env`
+The subscription checker runs on its daily schedule. Notifications is a
+background consumer, not an HTTP API. RabbitMQ's AMQP port and Valkey are
+available only to containers on the private Compose network.
+
+## Hetzner and Mac
+
+Use the same `docker compose` commands on Hetzner Ubuntu and Docker Desktop for
+Apple silicon. The images support both x86-64 and ARM64; Docker builds each
+service for the host architecture. Ports are bound to loopback, so configure
+your host reverse proxy to use ports 8000, 8001, 8003, and 8080. RabbitMQ
+management is available on the host at 127.0.0.1:15672 (use an SSH tunnel to
+access it remotely).
+
+For production, set `VUE_APP_BACKEND_URL`, `VUE_APP_CHAT_HTTP_URL`, and
+`VUE_APP_CHAT_WS_URL` in `.env` to the public API URLs, and set `BASE_URL` and
+`FRONTEND_BASE_URL` to your public site URLs before building. Frontend URLs are
+compiled into the image, so rebuild it after changing them:
+
+```bash
+docker compose up --build -d frontend
+```
 
 ## Service Documentation
 

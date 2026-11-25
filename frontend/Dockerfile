@@ -1,11 +1,23 @@
-FROM node:latest as build-stage
+FROM node:22-alpine AS build-stage
 WORKDIR /app
+ARG VUE_APP_BACKEND_URL
+ARG VUE_APP_CHAT_HTTP_URL
+ARG VUE_APP_CHAT_WS_URL
+ARG VUE_APP_MAPBOX_TOKEN
+ARG VUE_APP_CAPTCHA_ENABLED
+ARG VUE_APP_CAPTCHA_SITE_KEY
+ENV VUE_APP_BACKEND_URL=$VUE_APP_BACKEND_URL \
+    VUE_APP_CHAT_HTTP_URL=$VUE_APP_CHAT_HTTP_URL \
+    VUE_APP_CHAT_WS_URL=$VUE_APP_CHAT_WS_URL \
+    VUE_APP_MAPBOX_TOKEN=$VUE_APP_MAPBOX_TOKEN \
+    VUE_APP_CAPTCHA_ENABLED=$VUE_APP_CAPTCHA_ENABLED \
+    VUE_APP_CAPTCHA_SITE_KEY=$VUE_APP_CAPTCHA_SITE_KEY
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 COPY ./ .
 RUN npm run build
 
-FROM nginx as production-stage
+FROM nginx:stable-alpine AS production-stage
 RUN mkdir /app
 COPY --from=build-stage /app/dist /app
 COPY nginx.conf /etc/nginx/nginx.conf
