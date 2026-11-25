@@ -36,11 +36,7 @@ cron_services/
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| POSTGRES_DB | Database name | graintrade | Yes |
-| POSTGRES_USER | Database user | postgres | Yes |
-| POSTGRES_PASSWORD | Database password | postgres | Yes |
-| POSTGRES_HOST | Database host | localhost | Yes |
-| POSTGRES_PORT | Database port | 5432 | Yes |
+| DATABASE_URL | Neon PostgreSQL connection URL, including `sslmode=require` | — | Yes |
 
 ## Installation
 
@@ -50,14 +46,12 @@ git clone https://github.com/yourusername/graintrade-info.git
 cd graintrade-info/cron_services
 ```
 
-2. Build the Docker image:
-```bash
-docker-compose build subscription-checker
-```
+2. Configure `DATABASE_URL` in the project root `.env` file.
 
-3. Start the service:
+3. Build and start the container:
 ```bash
-docker-compose up -d subscription-checker
+docker compose build subscription-checker
+docker compose up -d subscription-checker
 ```
 
 ## Monitoring
@@ -66,26 +60,26 @@ docker-compose up -d subscription-checker
 
 ```bash
 # View all logs
-docker-compose logs subscription-checker
+docker compose logs subscription-checker
 
 # Follow log output
-docker-compose logs -f subscription-checker
+docker compose logs -f subscription-checker
 
 # View last 100 lines
-docker-compose logs --tail=100 subscription-checker
+docker compose logs --tail=100 subscription-checker
 ```
 
 ### Check Service Status
 
 ```bash
-docker-compose ps subscription-checker
+docker compose ps subscription-checker
 ```
 
 ## Development
 
 ### Prerequisites
 
-- Python 3.11+
+- Python 3.14+
 - Docker & Docker Compose
 - PostgreSQL 14+
 - Access to main database
@@ -105,11 +99,7 @@ pip install -r requirements.txt
 
 3. Set up environment variables:
 ```bash
-export POSTGRES_DB=graintrade
-export POSTGRES_USER=your_user
-export POSTGRES_PASSWORD=your_password
-export POSTGRES_HOST=localhost
-export POSTGRES_PORT=5432
+export DATABASE_URL='postgresql://user:password@ep-example.neon.tech/neondb?sslmode=require'
 ```
 
 4. Run manually:
@@ -152,7 +142,7 @@ This function performs:
 ### Common Issues
 
 1. Database Connection Errors
-   - Verify database credentials
+   - Verify the Neon `DATABASE_URL` and credentials
    - Check network connectivity
    - Ensure database service is running
 

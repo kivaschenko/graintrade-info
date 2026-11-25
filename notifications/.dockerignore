@@ -6,3 +6,5 @@ README.md
 *.pyc
 # avoid tests in the image
 tests/**
+.env
+.env.*

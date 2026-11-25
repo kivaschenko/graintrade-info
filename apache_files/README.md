@@ -10,7 +10,6 @@ This runbook covers:
 - Backend API
 - Chat service (including WebSocket)
 - Notifications service
-- Data pipeline API
 - Landing pages service
 
 ## Service Routing Matrix
@@ -20,13 +19,11 @@ This runbook covers:
 | graintrade.info, www.graintrade.info | graintrade.info-le-ssl.conf | frontend | 8080 |
 | api.graintrade.info | api.graintrade.info.conf | backend | 8000 |
 | chat.graintrade.info | chat.graintrade.info.conf | chat-room | 8001 |
-| data-pipeline.graintrade.info | data-pipeline.graintrade.info.conf | data-pipeline | 8004 |
 | home.graintrade.info, faq.graintrade.info | home.graintrade.info.conf | landing-service | 8003 |
 
 Notes:
 
-- notifications currently has no dedicated public Apache vhost in this repository.
-- notifications runs on host port 8002 and is expected to be consumed by internal services.
+- notifications is a background consumer and does not expose an HTTP endpoint.
 
 Optional admin sites in this folder:
 
@@ -36,7 +33,7 @@ Optional admin sites in this folder:
 
 ## Prerequisites
 
-1. Ubuntu 20.04/22.04+ production server with sudo access.
+1. Ubuntu 26 production server with sudo access.
 2. DNS A records for all required domains pointing to the server.
 3. Docker Engine + Docker Compose plugin installed.
 4. Ports open in firewall/security group:
@@ -50,9 +47,10 @@ Optional admin sites in this folder:
 From repository root:
 
 ```bash
-docker compose -f docker-compose.prod.yaml pull
-docker compose -f docker-compose.prod.yaml up -d backend chat-room notifications data-pipeline frontend landing-service
-docker compose -f docker-compose.prod.yaml ps
+cp .env.example .env
+# Set the Neon URL and required secrets in .env before starting.
+docker compose up --build -d
+docker compose ps
 ```
 
 Quick local health checks:
@@ -60,9 +58,7 @@ Quick local health checks:
 ```bash
 curl -f http://127.0.0.1:8000/health
 curl -f http://127.0.0.1:8001/health
-curl -f http://127.0.0.1:8002/health
 curl -f http://127.0.0.1:8003/health
-curl -f http://127.0.0.1:8004/health
 curl -I http://127.0.0.1:8080
 ```
 
@@ -97,7 +93,6 @@ Enable required production sites:
 sudo a2ensite graintrade.info-le-ssl.conf
 sudo a2ensite api.graintrade.info.conf
 sudo a2ensite chat.graintrade.info.conf
-sudo a2ensite data-pipeline.graintrade.info.conf
 sudo a2ensite home.graintrade.info.conf
 ```
 
@@ -115,7 +110,6 @@ Run Certbot for each public hostname:
 sudo certbot --apache -d graintrade.info -d www.graintrade.info
 sudo certbot --apache -d api.graintrade.info
 sudo certbot --apache -d chat.graintrade.info
-sudo certbot --apache -d data-pipeline.graintrade.info
 sudo certbot --apache -d home.graintrade.info -d faq.graintrade.info
 ```
 
@@ -140,15 +134,13 @@ sudo systemctl status apache2 --no-pager
 curl -I https://graintrade.info
 curl -f https://api.graintrade.info/health
 curl -f https://chat.graintrade.info/health
-curl -f https://data-pipeline.graintrade.info/health
 curl -f https://home.graintrade.info/health
 ```
 
 Notifications check (internal service):
 
 ```bash
-curl -f http://127.0.0.1:8002/health
-docker compose -f docker-compose.prod.yaml logs --tail=100 notifications
+docker compose logs --tail=100 notifications
 ```
 
 For WebSocket validation on chat, connect with your client to:
@@ -163,7 +155,7 @@ If static files must be exported to host:
 
 ```bash
 sudo mkdir -p /var/www/html/landing
-docker cp $(docker compose -f docker-compose.prod.yaml ps -q landing-service):/app/static /tmp/landing-static
+docker cp $(docker compose ps -q landing-service):/app/static /tmp/landing-static
 sudo rsync -a /tmp/landing-static/ /var/www/html/landing/static/
 sudo chown -R www-data:www-data /var/www/html/landing
 ```
@@ -194,7 +186,7 @@ Useful logs:
 2. SSL errors: DNS not propagated or missing certificate files in /etc/letsencrypt/live.
 3. WebSocket fails on chat: ensure proxy_wstunnel is enabled and chat service is on port 8001.
 4. Landing static 404: verify /var/www/html/landing/static exists and Apache can read it.
-5. Notifications errors: verify envs/notifications.env values and backend->notifications connectivity on port 8002.
+5. Notifications errors: inspect `docker compose logs notifications` and verify the email or messaging settings in `.env`.
 
 ## One-Command Security Baseline
 

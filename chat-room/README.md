@@ -8,16 +8,16 @@ The Chat Room service is a real-time messaging microservice for the GrainTrade p
 - 👥 **Multi-user Support**: Support for multiple users in chat rooms
 - 📝 **Message Persistence**: Store chat messages in PostgreSQL database
 - 🔄 **Message Queuing**: RabbitMQ integration for message processing
-- ⚡ **Redis Caching**: Fast message retrieval with Redis caching
+- ⚡ **Valkey Caching**: Fast message retrieval with Redis-protocol caching
 - 🔍 **Message History**: Retrieve and search through message history
 - 🔐 **Authentication Integration**: Secure chat with user authentication
 
 ## Technology Stack
 - **Framework**: FastAPI 0.115.12
-- **Python**: 3.12+
+- **Python**: 3.14
 - **Database**: PostgreSQL with async support
 - **ORM**: SQLAlchemy 2.0 with async support
-- **Caching**: Redis 6.4+
+- **Caching**: Valkey 8
 - **Message Broker**: RabbitMQ (aio-pika)
 - **Database Migrations**: Alembic
 - **Development Database**: SQLite (aiosqlite) for local development
@@ -35,7 +35,7 @@ chat-room/
 │   ├── crud.py              # Database operations
 │   ├── services.py          # Business logic layer
 │   ├── rabbit_mq.py         # RabbitMQ configuration
-│   └── redis.py             # Redis configuration
+│   └── redis.py             # Valkey connection (Redis protocol)
 ├── alembic/                 # Database migration files
 ├── alembic.ini             # Alembic configuration
 ├── Dockerfile              # Docker container configuration
@@ -47,10 +47,9 @@ chat-room/
 ## Quick Start
 
 ### Prerequisites
-- Python 3.12+
-- PostgreSQL (for production) or SQLite (for development)
-- Redis server
-- RabbitMQ server
+- Python 3.14
+- Neon PostgreSQL
+- Docker Compose (includes RabbitMQ and Valkey)
 - Poetry (for dependency management)
 
 ### 1. Environment Setup
@@ -65,7 +64,7 @@ Configure `.env` file:
 DATABASE_URL=sqlite+aiosqlite:///./chat.db
 # For PostgreSQL: postgresql+asyncpg://user:password@localhost/chatdb
 
-# Redis
+# Valkey
 REDIS_URL=redis://localhost:6379/1
 
 # RabbitMQ
@@ -107,8 +106,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
 
 #### Option B: Docker Development
 ```bash
-# From the project root
-docker-compose up chat-room --build
+# From the project root, after configuring .env
+docker compose up --build chat-room
 ```
 
 ## API Documentation
@@ -238,7 +237,7 @@ docker run -p 8001:8001 --env-file .env.prod graintrade-chat:latest
 ### Using Docker Compose
 ```bash
 # Production deployment
-docker-compose -f docker-compose.yaml up chat-room -d
+docker compose up -d chat-room
 ```
 
 ### Environment Variables for Production
@@ -275,7 +274,7 @@ The service publishes chat events to RabbitMQ for other microservices:
 }
 ```
 
-## Redis Caching Strategy
+## Valkey Caching Strategy
 - **Room Data**: Cache room information for 1 hour
 - **Recent Messages**: Cache last 50 messages per room for 30 minutes
 - **Active Users**: Cache list of active users per room for 5 minutes
@@ -285,7 +284,7 @@ The service publishes chat events to RabbitMQ for other microservices:
 - **Message Pagination**: Implement cursor-based pagination for message history
 - **WebSocket Connection Management**: Proper connection cleanup and heartbeat
 - **Database Indexing**: Index on room_id, user_id, and created_at fields
-- **Redis Optimization**: Use appropriate data structures (Lists, Sets, Hashes)
+- **Valkey Optimization**: Use appropriate data structures (Lists, Sets, Hashes)
 
 ## Monitoring & Logging
 - Health check endpoint for container orchestration
@@ -334,10 +333,10 @@ The service publishes chat events to RabbitMQ for other microservices:
    - Verify database migrations are applied
    - Check application logs for errors
 
-3. **Redis Connection Issues**
-   - Verify Redis server is running
-   - Check Redis URL configuration
-   - Monitor Redis memory usage
+3. **Valkey Connection Issues**
+   - Verify the Valkey server is running
+   - Check the Redis-protocol URL configuration
+   - Monitor Valkey memory usage
 
 ## Contributing
 1. Fork the repository
