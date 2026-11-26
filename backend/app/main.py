@@ -69,9 +69,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:8080",
+        "http://127.0.0.1:8080",
         "http://localhost:80",
-        "http://46.224.140.219:8080",
-        "http://46.224.140.219",
         "https://graintrade.info",
         "https://www.graintrade.info",
     ],
