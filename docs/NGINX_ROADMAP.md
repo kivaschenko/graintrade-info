@@ -1,41 +1,99 @@
-Use this on Fedora.
+# Nginx Reverse Proxy on Ubuntu 26.04
 
-## 1. Stop and remove Caddy
+This guide configures Nginx on the Ubuntu host in front of the Docker Compose
+services. Nginx accepts public traffic on ports 80 and 443 and proxies it to
+services bound to the host's loopback interface.
+
+The examples use:
+
+| Hostname | Upstream |
+|---|---|
+| `graintrade.info`, `www.graintrade.info` | Frontend, `127.0.0.1:8080` |
+| `api.graintrade.info` | Backend, `127.0.0.1:8000` |
+| `chat.graintrade.info` | Chat API and WebSocket, `127.0.0.1:8001` |
+| `home.graintrade.info`, `faq.graintrade.info` (optional) | Landing service, `127.0.0.1:8003` |
+
+## 1. Point DNS to the server
+
+Create an `A` record for each hostname you plan to use, pointing to the
+server's public IPv4 address. Add `AAAA` records only if the server is
+reachable over IPv6. Allow DNS time to propagate before requesting TLS
+certificates.
+
+## 2. Open the public web ports
+
+Allow TCP ports 80 and 443 in both the server firewall and any provider-level
+firewall. Keep SSH access allowed before changing UFW rules:
+
 ```bash
-sudo systemctl disable --now caddy
-sudo dnf remove -y caddy
-sudo rm -f /etc/caddy/Caddyfile
-sudo rm -rf /var/lib/caddy /var/log/caddy
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw status
 ```
 
-Check ports 80/443 are free:
+If UFW is inactive, enable it only after confirming the SSH rule is in place:
+
 ```bash
-sudo ss -tulpn | grep -E ':80|:443'
+sudo ufw enable
 ```
 
-## 2. Install nginx
+Do not open Docker's application ports 8000, 8001, 8003, or 8080 to the
+Internet. The Compose file binds these ports to `127.0.0.1`; host Nginx can
+reach them locally.
+
+## 3. Configure the production URLs and start the application
+
+In the project `.env`, use public HTTPS URLs. The frontend values are compiled
+into the frontend image, so rebuild it after changing them:
+
+```env
+BASE_URL=https://graintrade.info
+FRONTEND_BASE_URL=https://graintrade.info
+VUE_APP_BACKEND_URL=https://api.graintrade.info
+VUE_APP_CHAT_HTTP_URL=https://chat.graintrade.info
+VUE_APP_CHAT_WS_URL=wss://chat.graintrade.info/ws
+```
+
+From the project directory, start or update the services:
+
 ```bash
-sudo dnf install -y nginx
+docker compose up --build -d frontend backend notifications
+docker compose ps
+curl -I http://127.0.0.1:8080
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8001/health
+```
+
+If you normally run Docker with `sudo`, use it for these Compose commands too.
+The host ports in `docker-compose.yaml` should remain bound to `127.0.0.1`;
+do not change them to public bindings for this setup.
+
+## 4. Install Nginx
+
+Ubuntu uses `apt` and the `sites-available` / `sites-enabled` layout:
+
+```bash
+sudo apt update
+sudo apt install -y nginx
 sudo systemctl enable --now nginx
 ```
 
-## 3. Open firewall
+## 5. Add the HTTP reverse-proxy sites
+
+Create a site file:
+
 ```bash
-sudo firewall-cmd --permanent --add-service=http
-sudo firewall-cmd --permanent --add-service=https
-sudo firewall-cmd --reload
+sudo nano /etc/nginx/sites-available/graintrade
 ```
 
-## 4. Configure nginx for `graintrade.info`
-Create:
-```bash
-sudo nano /etc/nginx/conf.d/graintrade.info.conf
-```
+Add the following configuration. It serves the main site, API, and chat over
+HTTP initially so Nginx can be tested and Certbot can validate the domains:
 
-Put:
 ```nginx
 server {
     listen 80;
+    listen [::]:80;
     server_name graintrade.info www.graintrade.info;
 
     location / {
@@ -47,106 +105,11 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
-```
 
-## 5. Test and reload nginx
-```bash
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-## 6. Verify frontend container
-Your frontend should be reachable locally on port 8080:
-```bash
-curl -I http://127.0.0.1:8080
-```
-
-If not, start the frontend container and ensure it exposes port 8080.
-
-## 7. Add HTTPS with Let’s Encrypt
-Install certbot:
-```bash
-sudo dnf install -y certbot python3-certbot-nginx
-```
-
-Issue cert:
-```bash
-sudo certbot --nginx -d graintrade.info -d www.graintrade.info
-```
-
-## 8. Final checks
-```bash
-curl -I http://graintrade.info
-curl -I https://graintrade.info
-```
-
-Browser:
-- `https://graintrade.info`
-
-## Important
-If nginx gives `502 Bad Gateway`, usually one of these is wrong:
-
-- frontend container not running
-- frontend not listening on `127.0.0.1:8080`
-- firewall/SELinux issue
-
-If you want, I can give you the **full production nginx config** for:
-- `graintrade.info` → frontend
-- `api.graintrade.info` → backend
-- `chat.graintrade.info` → chat/websocket
-
-Setting up environment — Clone repository kivaschenko/graintrade-info
-
-Use this nginx setup.
-
-## 1. Frontend: `graintrade.info`
-`/etc/nginx/conf.d/graintrade.info.conf`
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
-    server_name graintrade.info www.graintrade.info;
-
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name graintrade.info www.graintrade.info;
-
-    ssl_certificate /etc/letsencrypt/live/graintrade.info/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/graintrade.info/privkey.pem;
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-## 2. API: `api.graintrade.info`
-`/etc/nginx/conf.d/api.graintrade.info.conf`
-```nginx
 server {
     listen 80;
     listen [::]:80;
     server_name api.graintrade.info;
-
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name api.graintrade.info;
-
-    ssl_certificate /etc/letsencrypt/live/api.graintrade.info/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/api.graintrade.info/privkey.pem;
 
     location / {
         proxy_pass http://127.0.0.1:8000;
@@ -157,26 +120,11 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
-```
 
-## 3. Chat: `chat.graintrade.info`
-`/etc/nginx/conf.d/chat.graintrade.info.conf`
-```nginx
 server {
     listen 80;
     listen [::]:80;
     server_name chat.graintrade.info;
-
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name chat.graintrade.info;
-
-    ssl_certificate /etc/letsencrypt/live/chat.graintrade.info/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/chat.graintrade.info/privkey.pem;
 
     location / {
         proxy_pass http://127.0.0.1:8001;
@@ -188,53 +136,120 @@ server {
     }
 
     location /ws/ {
-        proxy_pass http://127.0.0.1:8001/ws/;
+        proxy_pass http://127.0.0.1:8001;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+        proxy_buffering off;
+    }
+}
+```
+
+To route the optional landing service, add this server block to the same file
+and create DNS records for both hostnames:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name home.graintrade.info faq.graintrade.info;
+
+    location / {
+        proxy_pass http://127.0.0.1:8003;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 ```
 
-## 4. Get certificates
-After DNS for all 3 domains points to the server:
+Enable the site and validate it before reloading:
+
 ```bash
-sudo certbot certonly --nginx -d graintrade.info -d www.graintrade.info
-sudo certbot certonly --nginx -d api.graintrade.info
-sudo certbot certonly --nginx -d chat.graintrade.info
-```
-
-If nginx plugin is still broken, use:
-```bash
-sudo certbot certonly --webroot -w /usr/share/nginx/html -d graintrade.info -d www.graintrade.info
-sudo certbot certonly --webroot -w /usr/share/nginx/html -d api.graintrade.info
-sudo certbot certonly --webroot -w /usr/share/nginx/html -d chat.graintrade.info
-```
-
-## 5. Rebuild frontend with HTTPS endpoints
-Set frontend env to:
-```env
-VUE_APP_BACKEND_URL=https://api.graintrade.info
-VUE_APP_CHAT_HTTP_URL=https://chat.graintrade.info
-VUE_APP_CHAT_WS_URL=wss://chat.graintrade.info/ws
-```
-
-Then rebuild frontend.
-
-## 6. Reload nginx
-```bash
+sudo ln -s /etc/nginx/sites-available/graintrade /etc/nginx/sites-enabled/graintrade
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-## 7. Check
+Confirm that the HTTP hostnames reach the correct services before continuing:
+
 ```bash
-curl -I https://graintrade.info
-curl -I https://api.graintrade.info/health
-curl -I https://chat.graintrade.info/health
+curl -I http://graintrade.info
+curl http://api.graintrade.info/health
+curl http://chat.graintrade.info/health
 ```
 
-If you want, I can also give you a **single combined step-by-step deployment order** so you do it without guessing.
+## 6. Enable HTTPS and HTTP-to-HTTPS redirects
+
+Use the Certbot snap instructions for Nginx on Linux:
+
+```bash
+sudo snap install core
+sudo snap refresh core
+sudo snap install --classic certbot
+sudo ln -s /snap/bin/certbot /usr/local/bin/certbot
+```
+
+Request one certificate covering the required hostnames. Include the optional
+landing hostnames only if their DNS records and Nginx block are configured:
+
+```bash
+sudo certbot --nginx --redirect \
+  -d graintrade.info \
+  -d www.graintrade.info \
+  -d api.graintrade.info \
+  -d chat.graintrade.info
+```
+
+For the optional landing service, include
+`-d home.graintrade.info -d faq.graintrade.info` in that command. Certbot
+configures HTTPS and redirects HTTP requests to HTTPS. It also sets up
+certificate renewal.
+
+## 7. Verify routing, TLS, and renewal
+
+```bash
+sudo nginx -t
+sudo systemctl status nginx --no-pager
+curl -I http://graintrade.info
+curl -I https://graintrade.info
+curl https://api.graintrade.info/health
+curl https://chat.graintrade.info/health
+sudo certbot renew --dry-run
+```
+
+HTTP requests should redirect to HTTPS. The `www` hostname currently serves
+the same frontend as `graintrade.info`; it is not configured to redirect to
+the apex hostname. If a single canonical hostname is desired, add that
+redirect separately after Certbot has issued the certificate.
+
+The public browser URLs should be:
+
+- `https://graintrade.info`
+- `https://api.graintrade.info`
+- `https://chat.graintrade.info`
+
+## Troubleshooting
+
+- **Nginx returns 502:** Check `docker compose ps`, container logs, and the
+  local upstream with `curl -I http://127.0.0.1:8080` (or port 8000/8001).
+- **Certbot validation fails:** Confirm each hostname resolves to this server,
+  ports 80/443 are open at both firewall layers, and the HTTP site loads.
+- **Frontend loads but API/chat requests fail:** Check the `VUE_APP_*` values
+  in `.env`, rebuild the frontend, then inspect the browser console and
+  network requests. WebSocket URLs must use `wss://` over HTTPS.
+- **Domain shows the Nginx welcome page:** Check that the site symlink exists,
+  the `server_name` matches the requested hostname, and `nginx -t` succeeds.
+
+References:
+
+- [Ubuntu Server: Install Nginx](https://ubuntu.com/server/docs/how-to/web-services/install-nginx/)
+- [Certbot: Nginx on Linux (Snap)](https://certbot.eff.org/instructions?ws=nginx&os=snap)
