@@ -11,10 +11,7 @@ from ..metrics import (
 )
 
 
-if not TELEGRAM_TOKEN:
-    raise ValueError("TELEGRAM_TOKEN is not set in .env")
-
-bot = Bot(token=TELEGRAM_TOKEN)
+bot = Bot(token=TELEGRAM_TOKEN) if TELEGRAM_TOKEN else None
 
 
 async def send_telegram_message(
