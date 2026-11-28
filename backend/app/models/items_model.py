@@ -72,47 +72,53 @@ async def create(item: ItemInDB, user_id: int) -> ItemInResponse:
     return None
 
 
-async def create_batch(items: List[ItemInDB], user_id: int) -> List[ItemInResponse]:
+async def create_batch_on_connection(
+    conn, items: List[ItemInDB], user_id: int
+) -> List[ItemInResponse]:
     created_items = []
-    async with database.pool.acquire() as conn:
-        # Open a transaction
-        async with conn.transaction():
-            for item in items:
-                query = """
-                    INSERT INTO items (category_id, offer_type, title, description, price, currency, amount, measure, terms_delivery, address, country, region, latitude, longitude, geom)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::numeric, $14::numeric,
-                            CASE WHEN $13::numeric IS NOT NULL AND $14::numeric IS NOT NULL 
-                            THEN ST_SetSRID(ST_MakePoint($14::numeric, $13::numeric), 4326) 
-                            ELSE NULL END)
-                    RETURNING id, uuid, category_id, offer_type, title, description, price, currency, 
-                            amount, measure, terms_delivery, address, country, region, latitude, longitude, created_at
-                """
-                query2 = (
-                    """INSERT INTO items_users (item_id, user_id) VALUES ($1, $2)"""
-                )
-                query3 = "SELECT increment_items_count($1)"
-                row = await conn.fetchrow(
-                    query,
-                    item.category_id,
-                    item.offer_type,
-                    item.title,
-                    item.description,
-                    item.price,
-                    item.currency,
-                    item.amount,
-                    item.measure,
-                    item.terms_delivery,
-                    item.address,
-                    item.country,
-                    item.region,
-                    item.latitude,
-                    item.longitude,
-                )
-                new_item = ItemInResponse(**row)
-                created_items.append(new_item)
-                await conn.execute(query2, new_item.id, user_id)
-            await conn.execute(query3, user_id)
+    query = """
+        INSERT INTO items (category_id, offer_type, title, description, price, currency, amount, measure, terms_delivery, address, country, region, latitude, longitude, geom)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::numeric, $14::numeric,
+                CASE WHEN $13::numeric IS NOT NULL AND $14::numeric IS NOT NULL
+                THEN ST_SetSRID(ST_MakePoint($14::numeric, $13::numeric), 4326)
+                ELSE NULL END)
+        RETURNING id, uuid, category_id, offer_type, title, description, price, currency,
+                amount, measure, terms_delivery, address, country, region, latitude, longitude, created_at
+    """
+    for item in items:
+        row = await conn.fetchrow(
+            query,
+            item.category_id,
+            item.offer_type,
+            item.title,
+            item.description,
+            item.price,
+            item.currency,
+            item.amount,
+            item.measure,
+            item.terms_delivery,
+            item.address,
+            item.country,
+            item.region,
+            item.latitude,
+            item.longitude,
+        )
+        new_item = ItemInResponse(**row)
+        new_item.user_id = user_id
+        created_items.append(new_item)
+        await conn.execute(
+            "INSERT INTO items_users (item_id, user_id) VALUES ($1, $2)",
+            new_item.id,
+            user_id,
+        )
+        await conn.execute("SELECT increment_items_count($1)", user_id)
     return created_items
+
+
+async def create_batch(items: List[ItemInDB], user_id: int) -> List[ItemInResponse]:
+    async with database.pool.acquire() as conn:
+        async with conn.transaction():
+            return await create_batch_on_connection(conn, items, user_id)
 
 
 async def delete(item_id: int, user_id: int) -> None:

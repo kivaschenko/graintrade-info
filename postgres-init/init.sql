@@ -92,6 +92,12 @@ CREATE TABLE IF NOT EXISTS users (
     CONSTRAINT users_username_unique_constraint UNIQUE (username)
 );
 
+CREATE TABLE IF NOT EXISTS user_api_tokens (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS items_users (
     id SERIAL PRIMARY KEY,
     item_id INTEGER NOT NULL,

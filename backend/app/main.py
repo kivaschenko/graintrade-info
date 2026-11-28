@@ -21,6 +21,7 @@ from .routers import password_recovery
 from .routers import map_routers
 from .routers import crypto as crypto_routers
 from .routers import webhooks as webhooks_routers
+from .routers import api_integration
 from .models import subscription_model
 from .logger import logger
 
@@ -91,6 +92,7 @@ app.include_router(password_recovery.router)
 app.include_router(map_routers.router)
 app.include_router(crypto_routers.router)
 app.include_router(webhooks_routers.router)
+app.include_router(api_integration.router)
 
 
 # ----------------
