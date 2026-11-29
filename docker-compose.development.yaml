@@ -1,0 +1,99 @@
+services:
+  backend:
+    build: ./backend
+    working_dir: /backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    env_file: .env
+    environment:
+      ENV: development
+      BASE_URL: http://localhost:8080
+      FRONTEND_BASE_URL: http://localhost:8080
+      WATCHFILES_FORCE_POLLING: "true"
+      REDIS_URL: redis://valkey:6379/0
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: /
+      LOG_LEVEL: DEBUG
+    volumes:
+      - ./backend:/backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      valkey:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  chat-room:
+    build: ./chat-room
+    working_dir: /chat-room
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--reload"]
+    env_file: .env
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"
+      REDIS_URL: redis://valkey:6379/0
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: /
+    volumes:
+      - ./chat-room:/chat-room
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      valkey:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - npm ci && npm run serve -- --host 0.0.0.0 --port 8080
+    env_file: .env
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      VUE_APP_BACKEND_URL: http://localhost:8000
+      VUE_APP_CHAT_HTTP_URL: http://localhost:8001
+      VUE_APP_CHAT_WS_URL: ws://localhost:8001
+      VUE_APP_MAPBOX_TOKEN: ${VUE_APP_MAPBOX_TOKEN:-}
+      VUE_APP_CAPTCHA_ENABLED: ${VUE_APP_CAPTCHA_ENABLED:-false}
+      VUE_APP_CAPTCHA_SITE_KEY: ${VUE_APP_CAPTCHA_SITE_KEY:-}
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Set RABBITMQ_PASS in .env}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  valkey-data:
+  rabbitmq-data:
