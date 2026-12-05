@@ -446,12 +446,43 @@ export default {
     async fetchCurrentSubscription() {
       try {
         const response = await api.get(`/subscriptions/user/${this.user.id}`);
-        if (response.data.status === 'active') {
-            this.currentTariff = response.data.tarif.scope;
-        }
+        this.currentTariff = response.data.status === 'active'
+          ? response.data.tarif?.scope || null
+          : null;
       } catch (error) {
         console.error('Error fetching current subscription:', error);
       }
+    },
+    async confirmReturnedPayment() {
+      const orderId = this.$route.query.order_id;
+      if (typeof orderId !== 'string' || !orderId) {
+        return false;
+      }
+
+      try {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const response = await api.get(
+            `/payments/verify/liqpay/${encodeURIComponent(orderId)}`
+          );
+          if (response.data.status === 'success') {
+            await this.fetchCurrentSubscription();
+            await this.$router.replace({
+              query: { ...this.$route.query, order_id: undefined },
+            });
+            return true;
+          }
+          if (response.data.status !== 'pending' || attempt === 2) {
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+
+        this.error = this.$t('tariffs.paymentPending');
+      } catch (error) {
+        console.error('Error confirming returned LiqPay payment:', error);
+        this.error = this.$t('tariffs.paymentConfirmationError');
+      }
+      return false;
     },
     async subscribe(tariff) {
       if (!this.user || !this.user.id) {
@@ -538,9 +569,12 @@ export default {
   async created() {
     this.isLoading = true;
     try {
+      const returnedOrderId = this.$route.query.order_id;
       await Promise.all([
         this.fetchTariffs(),
-        this.fetchCurrentSubscription()
+        typeof returnedOrderId === 'string'
+          ? this.confirmReturnedPayment()
+          : this.fetchCurrentSubscription()
       ]);
     } finally {
       this.isLoading = false;

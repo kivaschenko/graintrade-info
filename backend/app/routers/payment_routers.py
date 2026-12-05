@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request, BackgroundTasks
 from fastapi.responses import JSONResponse
 
+from ..payments import LiqPayPaymentService
 from ..service_layer import payment_service
 from ..logger import logger
 
@@ -16,12 +17,34 @@ async def confirm_liqpay(request: Request, background_tasks: BackgroundTasks):
         form = await request.form()
         data = form.get("data")
         signature = form.get("signature")
-        if not data or not signature:
+        if (
+            not isinstance(data, str)
+            or not data
+            or not isinstance(signature, str)
+            or not signature
+        ):
             logger.error("Missing data or signature in LiqPay webhook form")
             return JSONResponse(
                 content={"status": "error", "message": "Missing data or signature"},
                 status_code=400,
             )
+        try:
+            signature_is_valid = LiqPayPaymentService().verify_callback_signature(
+                data, signature
+            )
+        except ValueError:
+            logger.exception("LiqPay callback signature verification is unavailable")
+            return JSONResponse(
+                content={"status": "error", "message": "Payment verification unavailable"},
+                status_code=500,
+            )
+        if not signature_is_valid:
+            logger.warning("Rejected LiqPay webhook with invalid signature")
+            return JSONResponse(
+                content={"status": "error", "message": "Invalid LiqPay signature"},
+                status_code=400,
+            )
+
         import base64
         import json
 
@@ -54,6 +77,10 @@ async def confirm_liqpay(request: Request, background_tasks: BackgroundTasks):
                 status_code=500,
             )
         logger.info(f"Successfully processed LiqPay payment for order_id: {decoded_data.get('order_id')}")
+        background_tasks.add_task(
+            payment_service.send_success_payment_details_to_queue,
+            payment_dict=decoded_data,
+        )
         return JSONResponse(content={"status": "received"})
     except KeyError as e:
         logger.exception(f"Missing required field in LiqPay payment response: {str(e)}")
@@ -66,14 +93,6 @@ async def confirm_liqpay(request: Request, background_tasks: BackgroundTasks):
         return JSONResponse(
             content={"status": "error", "message": str(e)}, status_code=500
         )
-    finally:
-        if decoded_data:
-            background_tasks.add_task(
-                payment_service.send_success_payment_details_to_queue,
-                payment_dict=decoded_data,
-            )
-
-
 @router.get("/verify/liqpay/{order_id}")
 async def verify_liqpay(order_id: str):
     """Fallback endpoint to verify and activate payment if webhook was missed."""

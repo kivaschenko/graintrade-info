@@ -249,7 +249,14 @@ async def get_by_user_id(user_id: int) -> SubscriptionInResponse:
         SELECT id, user_id, tarif_id, start_date, end_date, order_id, status, created_at, provider, provider_payment_token, is_trial, trial_expires_at
         FROM subscriptions
         WHERE user_id = $1
-        ORDER BY created_at DESC
+        ORDER BY
+            CASE
+                WHEN status = 'active'
+                    AND (end_date IS NULL OR end_date > CURRENT_TIMESTAMP)
+                THEN 0
+                ELSE 1
+            END,
+            created_at DESC
         LIMIT 1
     """
     query_tarif = """
