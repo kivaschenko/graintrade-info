@@ -1,18 +1,23 @@
 import json
 from datetime import datetime
-from typing import Dict, Any
+from typing import Any
+
 from ..database import database
 from ..logger import logger
 
 
-async def get_by_order_id(order_id: str) -> Dict[str, Any] | None:
+class PaymentRecordExeption(Exception):
+    """Payment record was not created/updated."""
+
+
+async def get_by_order_id(order_id: str) -> dict[str, Any] | None:
     query = "SELECT * FROM payments WHERE order_id = $1 LIMIT 1"
     async with database.pool.acquire() as connection:
         row = await connection.fetchrow(query, order_id)
         return dict(row) if row else None
 
 
-async def create(data: Dict[str, Any]) -> Dict[str, Any]:
+async def create(data: dict[str, Any]) -> dict[str, Any]:
     """
     Create or update a payment record
 
@@ -66,7 +71,7 @@ async def create(data: Dict[str, Any]) -> Dict[str, Any]:
             data["amount"] = int(data["amount"])
             data["payment_id"] = int(data["payment_id"])
         except (ValueError, TypeError) as e:
-            raise ValueError(f"Invalid numeric value: {str(e)}")
+            raise ValueError(f"Invalid numeric value: {e}")
 
         # Convert additional_info to JSONB
         additional_info = {
@@ -119,12 +124,28 @@ async def create(data: Dict[str, Any]) -> Dict[str, Any]:
         except ValueError:
             raise ValueError("Invalid order_time format. Expected DD.MM.YYYY HH:MM:SS")
 
-        async with database.pool.acquire() as connection:
-            async with connection.transaction():
+        async with database.pool.acquire() as connection, connection.transaction():
+            payment = await connection.fetchrow(
+                update_by_order_query,
+                data["order_id"],
+                data["payment_id"],
+                data["order_status"],
+                data["currency"],
+                data["amount"],
+                data["card_type"],
+                data["masked_card"],
+                data["payment_system"],
+                data["response_status"],
+                data["tran_type"],
+                order_time,
+                json.dumps(additional_info),
+                data["provider"],
+            )
+            if payment is None:
                 payment = await connection.fetchrow(
-                    update_by_order_query,
-                    data["order_id"],
+                    insert_query,
                     data["payment_id"],
+                    data["order_id"],
                     data["order_status"],
                     data["currency"],
                     data["amount"],
@@ -137,26 +158,9 @@ async def create(data: Dict[str, Any]) -> Dict[str, Any]:
                     json.dumps(additional_info),
                     data["provider"],
                 )
-                if payment is None:
-                    payment = await connection.fetchrow(
-                        insert_query,
-                        data["payment_id"],
-                        data["order_id"],
-                        data["order_status"],
-                        data["currency"],
-                        data["amount"],
-                        data["card_type"],
-                        data["masked_card"],
-                        data["payment_system"],
-                        data["response_status"],
-                        data["tran_type"],
-                        order_time,
-                        json.dumps(additional_info),
-                        data["provider"],
-                    )
 
         if not payment:
-            raise Exception("Payment record was not created/updated")
+            raise PaymentRecordExeption
 
         return dict(payment)
 
