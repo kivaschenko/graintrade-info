@@ -211,6 +211,55 @@ The backend will be available at:
 
 ## 📖 API Documentation
 
+### Business API tokens and batch offers
+
+Apply `postgres-init/migration_add_user_api_tokens.sql` to existing databases before
+deploying. New databases created with `postgres-init/init.sql` already include the
+token table.
+
+An active Business user can call `POST /api/v1/token` with their normal login JWT
+(`Authorization: Bearer <login JWT>`) to generate a persistent API token. The
+token is returned only once; generating another immediately replaces the old one.
+Store it as a secret, use HTTPS, and call `DELETE /api/v1/token` with the login JWT
+to revoke it, including after a subscription downgrade. Only a SHA-256 hash is
+stored. Tokens provide access only to the Business batch endpoint, not the
+regular JWT endpoints.
+
+Send a JSON array of 1–100 offers to `POST /api/v1/items/batch` with
+`Authorization: Bearer <API token>`. Every offer uses the existing `ItemInDB`
+fields, for example:
+
+```json
+[
+  {
+    "category_id": 1,
+    "offer_type": "sell",
+    "title": "Wheat",
+    "description": null,
+    "price": 100,
+    "currency": "USD",
+    "amount": 10,
+    "measure": "tons",
+    "terms_delivery": "EXW",
+    "country": "Ukraine",
+    "region": null
+  }
+]
+```
+
+The entire batch is rejected if validation fails or it exceeds the remaining
+subscription offer quota. The current Business subscription and account status
+are checked on every request. Offers belong to the token owner; repeated
+submissions create duplicates. Existing batch behavior applies: no automatic
+geocoding or item notification is performed. Create or use the Bot Teodor
+account, assign it an active Business subscription, and generate its token via
+its normal login. Keep that token in Airflow's secrets store, not in DAG code.
+
+Quota checks use the existing subscription counter. Historical batches created
+before this change may have undercounted offers; reconcile affected counters
+before relying on the quota. The legacy JWT batch endpoint does not enforce the
+quota, so this API's quota cannot guarantee a global limit across legacy clients.
+
 ### Auto-Generated Documentation
 Once the server is running, you can access:
 - **Swagger UI**: http://localhost:8000/docs - Interactive API testing
@@ -272,6 +321,11 @@ poetry run pytest -v
 # Run async tests only
 poetry run pytest -k "async"
 ```
+
+For the Business API database integration test, provide a disposable PostgreSQL
+database with PostGIS installed via `BUSINESS_API_TEST_DATABASE_URL`, then run
+`poetry run pytest tests/integration/test_business_api_database.py`. The test
+creates and removes its own uniquely named schema.
 
 ### Test Categories
 - **Unit Tests**: Individual function/method testing

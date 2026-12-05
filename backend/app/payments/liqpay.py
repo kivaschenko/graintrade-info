@@ -6,7 +6,7 @@ import hashlib
 import httpx
 import os
 import json
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from dotenv import load_dotenv
 
 from ..payments.base import BasePaymentProvider
@@ -22,31 +22,63 @@ LIQPAY_PRIVATE_KEY = os.getenv("LIQPAY_PRIVATE_KEY")
 BASE_URL = os.getenv("BASE_URL", "")
 FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "")
 LIQPAY_SERVER_CALLBACK_URL = os.getenv("LIQPAY_SERVER_CALLBACK_URL", "")
+LIQPAY_CALLBACK_PATH = "/payments/confirm/liqpay"
 
 
 def _join_url(base: str, path: str) -> str | None:
     if not base:
         return None
     if not base.startswith(("http://", "https://")):
-        logger.warning("Skipping malformed base URL (missing scheme): %s", base)
+        logger.warning("Skipping malformed base URL (missing scheme)")
         return None
     return urljoin(base.rstrip("/") + "/", path.lstrip("/"))
 
 
+def _normalize_callback_url(url: str) -> str | None:
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        logger.error(
+            "Invalid LiqPay callback URL; expected a clean HTTP(S) URL for /payments/confirm/liqpay"
+        )
+        return None
+
+    if (
+        not url
+        or url != url.strip()
+        or any(character.isspace() for character in url)
+        or parsed.scheme not in ("http", "https")
+        or not hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        logger.error(
+            "Invalid LiqPay callback URL; expected a clean HTTP(S) URL for /payments/confirm/liqpay"
+        )
+        return None
+
+    path = parsed.path.rstrip("/")
+    if path not in (LIQPAY_CALLBACK_PATH, "/confirm/liqpay"):
+        logger.error(
+            "Invalid LiqPay callback URL path; expected /payments/confirm/liqpay"
+        )
+        return None
+
+    return parsed._replace(path=LIQPAY_CALLBACK_PATH).geturl()
+
+
 def _resolve_callback_url() -> str | None:
-    # If explicit callback URL is provided, use it as-is.
-    explicit = LIQPAY_SERVER_CALLBACK_URL.strip()
+    explicit = LIQPAY_SERVER_CALLBACK_URL
     if explicit:
-        if not explicit.startswith(("http://", "https://")):
-            logger.warning(
-                "Skipping malformed LIQPAY_SERVER_CALLBACK_URL (missing scheme): %s",
-                explicit,
-            )
-            return None
-        return explicit.rstrip("/")
+        return _normalize_callback_url(explicit)
 
     # Fallback to API base URL + callback path.
-    return _join_url(BASE_URL, "/payments/confirm/liqpay")
+    callback_url = _join_url(BASE_URL, LIQPAY_CALLBACK_PATH)
+    return _normalize_callback_url(callback_url) if callback_url else None
 
 
 LIQPAY_CALLBACK_URL = _resolve_callback_url()
@@ -126,8 +158,8 @@ class LiqPayPaymentService(BasePaymentProvider):
             params["server_url"] = server_callback_url
         else:
             raise ValueError(
-                "LiqPay server callback URL is not configured. "
-                "Set LIQPAY_SERVER_CALLBACK_URL or BASE_URL (for security, BASE_URL should use the https scheme)."
+                "LiqPay server callback URL is invalid or not configured. "
+                "Set LIQPAY_SERVER_CALLBACK_URL or BASE_URL to a clean API base URL."
             )
         if result_url:
             params["result_url"] = result_url
@@ -135,12 +167,10 @@ class LiqPayPaymentService(BasePaymentProvider):
             params["result_url"] = RESULT_URL
 
         logger.info(
-            "Preparing LiqPay payment: order_id=%s, amount=%.2f %s, server_callback_url=%s, result_url=%s",
+            "Preparing LiqPay payment: order_id=%s, amount=%.2f %s",
             order_id,
             amount,
             currency,
-            params.get("server_url"),
-            params.get("result_url"),
         )
 
         data = self._generate_data(params)
@@ -152,10 +182,8 @@ class LiqPayPaymentService(BasePaymentProvider):
                 order_id,
             )
         logger.info(
-            "LiqPay payment params prepared: order_id=%s, server_url=%s, result_url=%s",
+            "LiqPay payment params prepared: order_id=%s",
             order_id,
-            params.get("server_url"),
-            params.get("result_url"),
         )
         return {
             "status": "success",

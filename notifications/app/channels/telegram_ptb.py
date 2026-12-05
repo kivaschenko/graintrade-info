@@ -84,3 +84,25 @@ async def delete_telegram_message(chat_id: int, message_id: int) -> bool:
             f"Telegram delete message error for message_id={message_id} chat_id={chat_id}: {e}"
         )
         return False
+
+
+if __name__ == "__main__":
+    import asyncio
+
+    async def test():
+        # Test sending a message
+        chat_id = "@graintradeinfo"  # Replace with your chat ID or username
+        text = "Test message from Graintrade.info"
+        message = await send_telegram_message(chat_id, text)
+        if message:
+            logging.info(f"Message sent successfully: {message.message_id}")
+            # Test deleting the message
+            deleted = await delete_telegram_message(chat_id, message.message_id)
+            if deleted:
+                logging.info("Message deleted successfully")
+            else:
+                logging.error("Failed to delete the message")
+        else:
+            logging.error("Failed to send the message")
+
+    asyncio.run(test())

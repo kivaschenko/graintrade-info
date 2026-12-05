@@ -93,6 +93,22 @@ The subscription checker runs on its daily schedule. Notifications is a
 background consumer, not an HTTP API. RabbitMQ's AMQP port and Valkey are
 available only to containers on the private Compose network.
 
+## Development with Docker Compose
+
+Use the development Compose file to run the Vue frontend, FastAPI backend, and
+chat service with source files mounted from the host. Backend and chat Python
+changes reload automatically; the Vue dev server provides hot reload. The
+services use `DATABASE_URL` from the root `.env` to connect to your Neon
+development branch. This does not run database migrations.
+
+```bash
+docker compose -f docker-compose.development.yaml up --build
+```
+
+Open the frontend at http://localhost:8080, backend API docs at
+http://localhost:8000/docs, and chat API docs at http://localhost:8001/docs.
+Stop the stack with `Ctrl+C` or `docker compose -f docker-compose.development.yaml down`.
+
 ## Hetzner and Mac
 
 Use the same `docker compose` commands on Hetzner Ubuntu and Docker Desktop for
