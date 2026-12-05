@@ -2,11 +2,12 @@ from pathlib import Path
 from typing import Optional, Any, Dict
 from datetime import datetime, UTC
 import base64
+import hmac
 import hashlib
 import httpx
 import os
 import json
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from dotenv import load_dotenv
 
 from ..payments.base import BasePaymentProvider
@@ -69,6 +70,19 @@ def _normalize_callback_url(url: str) -> str | None:
         return None
 
     return parsed._replace(path=LIQPAY_CALLBACK_PATH).geturl()
+
+
+def _append_order_id(url: str, order_id: str) -> str:
+    parsed = urlsplit(url)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if key != "order_id"
+    ]
+    query.append(("order_id", order_id))
+    return urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment)
+    )
 
 
 def _resolve_callback_url() -> str | None:
@@ -161,10 +175,9 @@ class LiqPayPaymentService(BasePaymentProvider):
                 "LiqPay server callback URL is invalid or not configured. "
                 "Set LIQPAY_SERVER_CALLBACK_URL or BASE_URL to a clean API base URL."
             )
-        if result_url:
-            params["result_url"] = result_url
-        elif RESULT_URL:
-            params["result_url"] = RESULT_URL
+        checkout_result_url = result_url or RESULT_URL
+        if checkout_result_url:
+            params["result_url"] = _append_order_id(checkout_result_url, order_id)
 
         logger.info(
             "Preparing LiqPay payment: order_id=%s, amount=%.2f %s",
@@ -274,6 +287,11 @@ class LiqPayPaymentService(BasePaymentProvider):
         except Exception as e:
             logger.error(f"Failed to verify LiqPay signature: {e}")
             return False
+
+    def verify_callback_signature(self, encoded_data: str, signature: str) -> bool:
+        """Verify the signature against the exact base64 data sent by LiqPay."""
+        expected_signature = self._generate_signature(encoded_data)
+        return hmac.compare_digest(expected_signature, signature)
 
 
 # payment_data_example = {
