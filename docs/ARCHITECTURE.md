@@ -19,6 +19,12 @@ to the services that use it. RabbitMQ and Valkey use a private Compose network
 and persistent named volumes; their data ports are not published to the host.
 The RabbitMQ management UI and application ports bind to loopback.
 
+The optional `data-pipeline` Compose profile adds a scheduler and marketplace
+worker that reuse RabbitMQ, Valkey, and `DATABASE_URL`. MinIO is not managed by
+Compose: configure the existing deployment's internal S3 API endpoint,
+credentials, and bucket before starting the profile. See the
+[data-pipeline operations guide](../data-pipeline/README.md).
+
 All Python service images use Python 3.14. Docker builds images for the
 machine's architecture, so the same Compose file works on Hetzner x86-64
 servers and Apple silicon Docker Desktop.

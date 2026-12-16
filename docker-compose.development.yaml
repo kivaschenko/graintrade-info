@@ -45,6 +45,62 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  data-pipeline-scheduler:
+    profiles: ["data-pipeline"]
+    build: ./data-pipeline
+    command: ["python", "-m", "data_pipeline.main", "scheduler"]
+    env_file: .env
+    environment:
+      REDIS_URL: redis://valkey:6379/0
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: /
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-graintrade-data}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      TRIPOLI_ENABLED: ${TRIPOLI_ENABLED:-false}
+      TRIPOLI_INTERVAL_MINUTES: ${TRIPOLI_INTERVAL_MINUTES:-60}
+      TRIPOLI_BASE_URL: ${TRIPOLI_BASE_URL:-https://tripoli.land/}
+      HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-20}
+      HTTP_USER_AGENT: ${HTTP_USER_AGENT:-GrainTradeDataPipeline/0.1 (+https://graintrade.info)}
+      MAX_RETRIES: ${PIPELINE_MAX_RETRIES:-5}
+      RETRY_BASE_DELAY_SECONDS: ${PIPELINE_RETRY_BASE_DELAY_SECONDS:-5}
+      RETRY_MAX_DELAY_SECONDS: ${PIPELINE_RETRY_MAX_DELAY_SECONDS:-300}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  data-pipeline-marketplace-worker:
+    profiles: ["data-pipeline"]
+    build: ./data-pipeline
+    command: ["python", "-m", "data_pipeline.main", "marketplace-worker"]
+    env_file: .env
+    environment:
+      REDIS_URL: redis://valkey:6379/0
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: /
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-graintrade-data}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      TRIPOLI_ENABLED: ${TRIPOLI_ENABLED:-false}
+      TRIPOLI_INTERVAL_MINUTES: ${TRIPOLI_INTERVAL_MINUTES:-60}
+      TRIPOLI_BASE_URL: ${TRIPOLI_BASE_URL:-https://tripoli.land/}
+      HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-20}
+      HTTP_USER_AGENT: ${HTTP_USER_AGENT:-GrainTradeDataPipeline/0.1 (+https://graintrade.info)}
+      MAX_RETRIES: ${PIPELINE_MAX_RETRIES:-5}
+      RETRY_BASE_DELAY_SECONDS: ${PIPELINE_RETRY_BASE_DELAY_SECONDS:-5}
+      RETRY_MAX_DELAY_SECONDS: ${PIPELINE_RETRY_MAX_DELAY_SECONDS:-300}
+    depends_on:
+      valkey:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   frontend:
     image: node:22-alpine
     working_dir: /app
