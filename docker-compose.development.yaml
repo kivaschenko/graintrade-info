@@ -60,6 +60,8 @@ services:
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-graintrade-data}
       MINIO_SECURE: ${MINIO_SECURE:-false}
+      MINIO_RECONCILE_INTERVAL_SECONDS: ${MINIO_RECONCILE_INTERVAL_SECONDS:-300}
+      MINIO_PROCESSING_LEASE_SECONDS: ${MINIO_PROCESSING_LEASE_SECONDS:-900}
       TRIPOLI_ENABLED: ${TRIPOLI_ENABLED:-false}
       TRIPOLI_INTERVAL_MINUTES: ${TRIPOLI_INTERVAL_MINUTES:-60}
       TRIPOLI_BASE_URL: ${TRIPOLI_BASE_URL:-https://tripoli.land/}
@@ -87,6 +89,8 @@ services:
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-graintrade-data}
       MINIO_SECURE: ${MINIO_SECURE:-false}
+      MINIO_RECONCILE_INTERVAL_SECONDS: ${MINIO_RECONCILE_INTERVAL_SECONDS:-300}
+      MINIO_PROCESSING_LEASE_SECONDS: ${MINIO_PROCESSING_LEASE_SECONDS:-900}
       TRIPOLI_ENABLED: ${TRIPOLI_ENABLED:-false}
       TRIPOLI_INTERVAL_MINUTES: ${TRIPOLI_INTERVAL_MINUTES:-60}
       TRIPOLI_BASE_URL: ${TRIPOLI_BASE_URL:-https://tripoli.land/}
@@ -98,6 +102,29 @@ services:
     depends_on:
       valkey:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  data-pipeline-minio-event-worker:
+    profiles: ["data-pipeline"]
+    build: ./data-pipeline
+    command: ["python", "-m", "data_pipeline.main", "minio-event-worker"]
+    env_file: .env
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_VHOST: /
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-graintrade-data}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      MINIO_RECONCILE_INTERVAL_SECONDS: ${MINIO_RECONCILE_INTERVAL_SECONDS:-300}
+      MINIO_PROCESSING_LEASE_SECONDS: ${MINIO_PROCESSING_LEASE_SECONDS:-900}
+      MAX_RETRIES: ${PIPELINE_MAX_RETRIES:-5}
+      RETRY_BASE_DELAY_SECONDS: ${PIPELINE_RETRY_BASE_DELAY_SECONDS:-5}
+      RETRY_MAX_DELAY_SECONDS: ${PIPELINE_RETRY_MAX_DELAY_SECONDS:-300}
+    depends_on:
       rabbitmq:
         condition: service_healthy
 

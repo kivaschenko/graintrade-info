@@ -110,6 +110,8 @@ services:
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-graintrade-data}
       MINIO_SECURE: ${MINIO_SECURE:-false}
+      MINIO_RECONCILE_INTERVAL_SECONDS: ${MINIO_RECONCILE_INTERVAL_SECONDS:-300}
+      MINIO_PROCESSING_LEASE_SECONDS: ${MINIO_PROCESSING_LEASE_SECONDS:-900}
       TRIPOLI_ENABLED: ${TRIPOLI_ENABLED:-false}
       TRIPOLI_INTERVAL_MINUTES: ${TRIPOLI_INTERVAL_MINUTES:-60}
       TRIPOLI_BASE_URL: ${TRIPOLI_BASE_URL:-https://tripoli.land/}
@@ -131,6 +133,16 @@ services:
     depends_on:
       valkey:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  data-pipeline-minio-event-worker:
+    profiles: ["data-pipeline"]
+    build: ./data-pipeline
+    restart: unless-stopped
+    command: ["python", "-m", "data_pipeline.main", "minio-event-worker"]
+    environment: *data-pipeline-environment
+    depends_on:
       rabbitmq:
         condition: service_healthy
 

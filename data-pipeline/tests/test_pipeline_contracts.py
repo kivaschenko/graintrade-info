@@ -4,7 +4,7 @@ import polars as pl
 
 from data_pipeline.contracts import PipelineTask, TripoliOffer
 from data_pipeline.messaging.rabbitmq import exponential_retry_delay
-from data_pipeline.runtime import _parquet_bytes
+from data_pipeline.transform import parquet_bytes as _parquet_bytes
 
 
 def test_pipeline_task_round_trips_through_json() -> None:

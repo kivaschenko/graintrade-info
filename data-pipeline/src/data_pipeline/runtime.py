@@ -4,38 +4,27 @@ import logging
 import signal
 import time
 from datetime import datetime, timezone
-from decimal import Decimal
-from io import BytesIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import aio_pika
-import polars as pl
 import redis.asyncio as redis
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from data_pipeline.config import Settings
 from data_pipeline.contracts import PipelineTask
 from data_pipeline.ingestion.tripoli import TripoliParser, parse_tripoli_listing
+from data_pipeline.minio_events import (
+    MinioEventConsumer,
+    MinioObjectProcessor,
+    reconciliation_loop,
+)
 from data_pipeline.messaging.rabbitmq import PipelineRabbitMQ, exponential_retry_delay
+from data_pipeline.messaging.topology import MINIO_EVENT_QUEUES
 from data_pipeline.storage.object_store import ObjectStore
 from data_pipeline.storage.repository import PipelineRepository
 
 logger = logging.getLogger("data_pipeline")
 TRIPOLI_QUEUE = "marketplace.tripoli.collect"
-TRIPOLI_SCHEMA = pl.Schema(
-    {
-        "external_id": pl.String,
-        "source_url": pl.String,
-        "title": pl.String,
-        "seller": pl.String,
-        "location": pl.String,
-        "quantity_text": pl.String,
-        "price_amount": pl.Decimal(precision=24, scale=6),
-        "price_currency": pl.String,
-        "published_at_text": pl.String,
-        "extracted_at": pl.Datetime(time_zone="UTC"),
-    }
-)
 
 
 def _json_log_record(record: logging.LogRecord) -> str:
@@ -64,28 +53,12 @@ def configure_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
 
 
-def _parquet_bytes(offers: list) -> bytes:
-    rows = []
-    for offer in offers:
-        row = offer.model_dump()
-        row["source_url"] = str(offer.source_url)
-        price = row["price_amount"]
-        row["price_amount"] = (
-            price.quantize(Decimal("0.000001")) if price is not None else None
-        )
-        rows.append(row)
-    frame = pl.DataFrame(rows, schema=TRIPOLI_SCHEMA)
-    output = BytesIO()
-    frame.write_parquet(output, compression="zstd")
-    return output.getvalue()
-
-
-def _object_paths(ingestion_id, extracted_at: datetime) -> tuple[str, str]:
+def _bronze_path(ingestion_id: UUID, extracted_at: datetime) -> str:
     partition = (
         f"year={extracted_at:%Y}/month={extracted_at:%m}/day={extracted_at:%d}"
     )
     stem = f"marketplace/source=tripoli_land/{partition}/{ingestion_id}"
-    return f"bronze/{stem}.json", f"silver/marketplace_offers/{partition}/{ingestion_id}.parquet"
+    return f"bronze/{stem}.json"
 
 
 class TripoliWorker:
@@ -124,7 +97,7 @@ class TripoliWorker:
             html, final_url, extracted_at = await parser.fetch()
             offers = parse_tripoli_listing(html, final_url, extracted_at)
             ingestion_id = uuid4()
-            bronze_path, silver_path = _object_paths(ingestion_id, extracted_at)
+            bronze_path = _bronze_path(ingestion_id, extracted_at)
             raw_snapshot = {
                 "schema_version": 1,
                 "ingestion_id": str(ingestion_id),
@@ -139,15 +112,12 @@ class TripoliWorker:
                 json.dumps(raw_snapshot, ensure_ascii=False).encode(),
                 "application/json",
             )
-            await self.object_store.put_bytes(
-                silver_path, _parquet_bytes(offers), "application/vnd.apache.parquet"
-            )
             await self.repository.complete_task(
                 task.task_id,
                 "marketplace_offers",
                 "tripoli.land",
                 ingestion_id,
-                (bronze_path, silver_path),
+                bronze_path,
                 len(offers),
                 extracted_at,
             )
@@ -256,6 +226,50 @@ async def run_worker(settings: Settings) -> None:
     finally:
         await rabbitmq.close()
         await redis_client.aclose()
+        await repository.close()
+
+
+async def run_minio_event_worker(settings: Settings) -> None:
+    settings.require_storage()
+    repository = await PipelineRepository.connect(settings.database_url)
+    object_store = ObjectStore(settings)
+    rabbitmq = PipelineRabbitMQ(settings)
+    reconcile_task = None
+    try:
+        await object_store.ensure_bucket()
+        await rabbitmq.connect()
+        processor = MinioObjectProcessor(settings, repository, object_store)
+        consumer = MinioEventConsumer(settings, rabbitmq, processor)
+        reconcile_task = asyncio.create_task(
+            reconciliation_loop(processor, settings.minio_reconcile_interval_seconds)
+        )
+        if rabbitmq.channel is None:
+            raise RuntimeError("RabbitMQ connection is not established.")
+        for queue_name in MINIO_EVENT_QUEUES:
+            queue = await rabbitmq.channel.get_queue(queue_name)
+            await queue.consume(
+                lambda message, name=queue_name: consumer.on_message(message, name),
+                no_ack=False,
+            )
+        logger.info("MinIO event consumer ready")
+        await _wait_for_shutdown()
+    finally:
+        if reconcile_task is not None:
+            reconcile_task.cancel()
+            await asyncio.gather(reconcile_task, return_exceptions=True)
+        await rabbitmq.close()
+        await repository.close()
+
+
+async def run_minio_reconciliation(settings: Settings) -> int:
+    settings.require_storage()
+    repository = await PipelineRepository.connect(settings.database_url)
+    object_store = ObjectStore(settings)
+    try:
+        await object_store.ensure_bucket()
+        processor = MinioObjectProcessor(settings, repository, object_store)
+        return await processor.reconcile()
+    finally:
         await repository.close()
 
 

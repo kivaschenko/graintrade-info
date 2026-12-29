@@ -6,6 +6,7 @@ import aio_pika
 from aio_pika import DeliveryMode, ExchangeType, Message
 
 from data_pipeline.config import Settings
+from data_pipeline.messaging.topology import MINIO_EVENT_EXCHANGE, MINIO_EVENT_QUEUES
 
 TASK_QUEUES = (
     "market.grain_prices.collect",
@@ -33,6 +34,7 @@ class PipelineRabbitMQ:
         self.channel: aio_pika.abc.AbstractChannel | None = None
         self.retry_exchange: aio_pika.abc.AbstractExchange | None = None
         self.dead_exchange: aio_pika.abc.AbstractExchange | None = None
+        self.minio_event_exchange: aio_pika.abc.AbstractExchange | None = None
 
     async def connect(self) -> None:
         self.connection = await aio_pika.connect_robust(
@@ -49,6 +51,12 @@ class PipelineRabbitMQ:
         )
         self.dead_exchange = await self.channel.declare_exchange(
             "pipeline.dead", ExchangeType.DIRECT, durable=True
+        )
+        self.minio_event_exchange = await self.channel.declare_exchange(
+            MINIO_EVENT_EXCHANGE, ExchangeType.TOPIC, durable=True
+        )
+        minio_dead_exchange = await self.channel.declare_exchange(
+            "minio.events.dead", ExchangeType.DIRECT, durable=True
         )
         for name in TASK_QUEUES:
             queue = await self.channel.declare_queue(
@@ -74,6 +82,28 @@ class PipelineRabbitMQ:
                 )
                 await retry_queue.bind(self.retry_exchange, routing_key=name)
                 await queue.bind(self.retry_exchange, routing_key=name)
+        for name, routing_key in MINIO_EVENT_QUEUES.items():
+            queue = await self.channel.declare_queue(
+                name,
+                durable=True,
+                arguments={
+                    "x-dead-letter-exchange": "minio.events.dead",
+                    "x-dead-letter-routing-key": f"dead.{name}",
+                },
+            )
+            await queue.bind(self.minio_event_exchange, routing_key=routing_key)
+            dead_queue = await self.channel.declare_queue(f"{name}.dead", durable=True)
+            await dead_queue.bind(
+                minio_dead_exchange, routing_key=f"dead.{name}"
+            )
+            retry_queue = await self.channel.declare_queue(
+                f"{name}.retry",
+                durable=True,
+                arguments={
+                    "x-dead-letter-exchange": "",
+                    "x-dead-letter-routing-key": name,
+                },
+            )
 
     @staticmethod
     def _require_confirmation(result: Any) -> None:

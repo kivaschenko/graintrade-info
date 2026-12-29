@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     minio_secret_key: SecretStr = SecretStr("")
     minio_bucket: str = "graintrade-data"
     minio_secure: bool = False
+    minio_reconcile_interval_seconds: int = Field(default=300, ge=30)
+    minio_processing_lease_seconds: int = Field(default=900, ge=60)
 
     tripoli_enabled: bool = False
     tripoli_base_url: str = "https://tripoli.land/"

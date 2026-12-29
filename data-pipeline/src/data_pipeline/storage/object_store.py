@@ -1,7 +1,9 @@
 import asyncio
 from io import BytesIO
+from typing import AsyncIterator
 
 from minio import Minio
+from minio.datatypes import Object
 
 from data_pipeline.config import Settings
 
@@ -31,3 +33,39 @@ class ObjectStore:
             len(content),
             content_type=content_type,
         )
+
+    async def get_bytes(self, object_path: str, version_id: str | None = None) -> bytes:
+        response = await asyncio.to_thread(
+            self.client.get_object,
+            self.bucket,
+            object_path,
+            version_id=version_id,
+        )
+        try:
+            return await asyncio.to_thread(response.read)
+        finally:
+            await asyncio.to_thread(response.close)
+            await asyncio.to_thread(response.release_conn)
+
+    async def list_objects(self, prefix: str) -> AsyncIterator[Object]:
+        objects = iter(
+            self.client.list_objects(
+                self.bucket,
+                prefix=prefix,
+                recursive=True,
+                include_version=True,
+            )
+        )
+
+        def next_object() -> tuple[bool, Object | None]:
+            try:
+                return True, next(objects)
+            except StopIteration:
+                return False, None
+
+        while True:
+            exists, object_info = await asyncio.to_thread(next_object)
+            if not exists:
+                break
+            assert object_info is not None
+            yield object_info
